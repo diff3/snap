@@ -93,6 +93,9 @@ Allt i koden skrivs på engelska: namn, kommentarer och docstrings. Arbetsdokume
   utan uttryckligt godkännande.
 - Användaren gör egna kodgranskningar. Gör ändringar lätta att granska: vad som ändrats,
   varför och hur det verifierats.
+- Versioner: `VERSION` i `main.py`, en rad per ändring i `CHANGELOG.md` och en git-tagg
+  `vX.Y.Z` vid varje release. Ändringar som syns för användaren skrivs i CHANGELOG
+  under nästa version.
 
 ## Kodstruktur och läsbarhet
 

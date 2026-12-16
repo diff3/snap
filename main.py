@@ -9,6 +9,7 @@ Usage:
                               full | window | area | repeat | toolbar | quit
   main.py install-shortcuts   register Ctrl+Shift+1..5 in Cinnamon
   main.py uninstall-shortcuts remove them again
+  main.py --version           print the version
 
 Cinnamon owns the global shortcuts and runs ``main.py <action>``, which forwards the
 action over a local socket. The daemon owns the clipboard (required on X11), the
@@ -40,6 +41,8 @@ from toolbar import Toolbar
 
 log = logging.getLogger("snap")
 
+VERSION = "0.1.0"           # bump together with CHANGELOG.md and a git tag
+
 SOCKET_NAME = f"snap-{os.getuid()}"
 LOCK_FILE = "daemon.lock"
 LOG_FILE = "snap.log"
@@ -53,6 +56,10 @@ def main():
     """Command-line entry: shortcut management, forwarding an action, or running the daemon."""
 
     arg = sys.argv[1] if len(sys.argv) > 1 else None
+    if arg == "--version":
+        print(f"snap {VERSION}")
+        return
+
     if arg in ("install-shortcuts", "uninstall-shortcuts"):
         try:
             shortcuts.install() if arg == "install-shortcuts" else shortcuts.uninstall()
@@ -105,7 +112,7 @@ def run_daemon(first_action: str | None, lock: QLockFile) -> int:
         notify_error(f"Could not start: {daemon.server.errorString()}")
         return 1
 
-    log.info("Daemon started (pid %d)", os.getpid())
+    log.info("Daemon %s started (pid %d)", VERSION, os.getpid())
     for warning in config.WARNINGS:
         log.warning("Config: %s", warning)
 
