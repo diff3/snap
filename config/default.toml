@@ -15,6 +15,8 @@ margin = 24            # distance from the screen edge, px
 shadow = 18            # room around the thumbnail for its shadow, px
 lifetime_ms = 4000     # how long it stays when not hovered or playing
 slide_px = 40          # slide-in/out distance, px
+progress_height = 6    # recording progress bar, px
+progress_hit = 18      # height of the clickable seek area at the bottom, px
 
 [toolbar]
 icon_size = 30         # mode icon size, px

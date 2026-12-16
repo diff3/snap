@@ -5,7 +5,8 @@
 
 Never takes focus. Disappears after a few seconds unless hovered or playing.
 Screenshots: click opens the file. Recordings: click plays inline, double-click
-opens. Both can be dragged into other apps and closed with ×.
+opens, click or drag along the progress bar to seek. Both can be dragged into other
+apps and closed with ×.
 """
 
 import logging
@@ -32,6 +33,8 @@ MARGIN = _cfg["margin"]            # distance from the screen edge
 SHADOW = _cfg["shadow"]            # room around the thumbnail for its shadow
 LIFETIME_MS = _cfg["lifetime_ms"]
 SLIDE_PX = _cfg["slide_px"]        # slide-in/out distance
+PROGRESS_H = _cfg["progress_height"]
+PROGRESS_HIT = _cfg["progress_hit"]  # clickable seek area at the bottom of a recording
 
 
 class Preview(QWidget):
@@ -77,6 +80,7 @@ class Preview(QWidget):
         self._dragging = False
         self._closing = False
         self._hovered = False
+        self._seeking = False     # mouse held on the progress bar
         self.player: QMediaPlayer | None = None
         if video:
             self._setup_player()
@@ -134,12 +138,22 @@ class Preview(QWidget):
             self.timer.start()
 
     def mousePressEvent(self, e):
-        """Remember where a possible click or drag started."""
+        """Seek if the progress bar was pressed; otherwise remember a possible click or drag."""
 
-        self._press = e.position().toPoint() if e.button() == Qt.LeftButton else None
+        pos = e.position().toPoint()
+        if e.button() == Qt.LeftButton and self._on_progress_bar(pos):
+            self._seeking = True
+            self._seek_to(pos.x())
+            return
+
+        self._press = pos if e.button() == Qt.LeftButton else None
 
     def mouseMoveEvent(self, e):
-        """Start a drag once the pointer has moved far enough."""
+        """Follow the pointer while seeking; otherwise start a drag once it has moved enough."""
+
+        if self._seeking:
+            self._seek_to(e.position().toPoint().x())
+            return
 
         if self._press is None:
             return
@@ -153,6 +167,10 @@ class Preview(QWidget):
 
     def mouseReleaseEvent(self, e):
         """Click: play/pause a recording, or open a screenshot and dismiss."""
+
+        if self._seeking:
+            self._seeking = False
+            return
 
         clicked = e.button() == Qt.LeftButton and self._press is not None
         self._press = None
@@ -215,6 +233,8 @@ class Preview(QWidget):
         self.sink.videoFrameChanged.connect(self._on_frame)
         self.player.mediaStatusChanged.connect(self._on_status)
         self.player.playbackStateChanged.connect(self._on_state)
+        self.player.durationChanged.connect(self._render)
+        self.player.positionChanged.connect(lambda _: self._playing() or self._render())
         self.player.setSource(QUrl.fromLocalFile(str(self.path)))
         self._frame = self.thumb
 
@@ -231,6 +251,24 @@ class Preview(QWidget):
             self.player.pause()
         else:
             self.player.play()
+
+    def _on_progress_bar(self, pos: QPoint) -> bool:
+        """True if ``pos`` (widget coordinates) is on a recording's seek area."""
+
+        if self.player is None or self.player.duration() <= 0:
+            return False
+
+        r = self.label.geometry()
+        in_x = r.left() <= pos.x() <= r.right()
+        return in_x and r.bottom() - PROGRESS_HIT < pos.y() <= r.bottom()
+
+    def _seek_to(self, x: int):
+        """Jump to the time under ``x`` (widget coordinates) on the progress bar."""
+
+        r = self.label.geometry()
+        fraction = min(max((x - r.left()) / max(1, r.width()), 0.0), 1.0)
+        self.player.setPosition(round(fraction * self.player.duration()))
+        self._render()
 
     def _on_frame(self, frame):
         """Show a new video frame, scaled to the thumbnail."""
@@ -265,11 +303,13 @@ class Preview(QWidget):
 
         pix = QPixmap(self._frame)
         duration = self.player.duration()
-        if duration > 0 and (self._playing() or self.player.position() > 0):
+        if duration > 0:
+            # Always shown, so it is clear where to click to seek.
+            top = pix.height() - PROGRESS_H
             p = QPainter(pix)
-            p.fillRect(0, pix.height() - 3, pix.width(), 3, QColor(0, 0, 0, 120))
-            p.fillRect(0, pix.height() - 3,
-                       round(pix.width() * self.player.position() / duration), 3, ACCENT)
+            p.fillRect(0, top, pix.width(), PROGRESS_H, QColor(0, 0, 0, 120))
+            p.fillRect(0, top, round(pix.width() * self.player.position() / duration),
+                       PROGRESS_H, ACCENT)
             p.end()
 
         if not self._playing():
