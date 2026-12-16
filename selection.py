@@ -209,7 +209,8 @@ class SelectionOverlay(QWidget):
         size_text = f"{img.width()} × {img.height()}"
         w = fm.horizontalAdvance(size_text) + 16
         pos = self.current + QPoint(14, 14)
-        pill = QRectF(min(pos.x(), self.width() - w - 4), min(pos.y(), self.height() - h - 4), w, h)
+        pill = QRectF(min(pos.x(), self.width() - w - 4),
+                      min(pos.y(), self.height() - h - 4), w, h)
         self._paint_pill(p, pill, size_text, ACCENT, ON_ACCENT)
 
         if self.confirm_with_enter and not self.dragging:

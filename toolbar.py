@@ -97,7 +97,8 @@ class Toolbar(QWidget):
 
         screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
         g = screen.availableGeometry()
-        self.move(g.center().x() - self.width() // 2, g.bottom() - self.height() - BOTTOM_OFFSET + SHADOW)
+        self.move(g.center().x() - self.width() // 2,
+                  g.bottom() - self.height() - BOTTOM_OFFSET + SHADOW)
         self.show()
         self.raise_()
         self.activateWindow()  # for Esc and 1–6; the WM may refuse, clicks still work

@@ -144,7 +144,8 @@ class Preview(QWidget):
         if self._press is None:
             return
 
-        if (e.position().toPoint() - self._press).manhattanLength() < QApplication.startDragDistance():
+        moved = (e.position().toPoint() - self._press).manhattanLength()
+        if moved < QApplication.startDragDistance():
             return
 
         self._press = None

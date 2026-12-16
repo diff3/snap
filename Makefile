@@ -44,4 +44,5 @@ logs: ## Follow the log
 
 test: ## Lint and run the tests
 	@$(PY) -m pyflakes $(ROOT)/*.py $(ROOT)/tests/*.py
+	@$(PY) -m pycodestyle --max-line-length=99 $(ROOT)/*.py $(ROOT)/tests/*.py
 	@$(PY) -m pytest -q $(ROOT)/tests

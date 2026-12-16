@@ -27,7 +27,8 @@ Kort sagt: **enkelt, lättläst, top-down, data först, ingen onödig abstraktio
 - Dokumentation och arbetsfiler ligger under `docs/`. `README.md` ligger i roten.
 - Tester ligger under `tests/` när de finns.
 - Bakgrundsprocessen måste startas om efter kod- eller konfigändringar: `make restart`.
-- Kör `make test` (pyflakes + pytest) före varje commit.
+- Kör `make test` (pyflakes, pycodestyle och pytest) före varje commit. Koden följer
+  PEP 8 med högst 99 tecken per rad.
 
 ## Prioriteringsordning
 

@@ -7,3 +7,4 @@ python-xlib>=0.33
 # Tests (make test)
 pytest>=8
 pyflakes>=3
+pycodestyle>=2.11

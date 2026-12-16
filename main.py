@@ -89,7 +89,10 @@ def main():
 
 
 def run_daemon(first_action: str | None, lock: QLockFile) -> int:
-    """Run the daemon until it quits; perform ``first_action`` once it is up. Returns the exit code."""
+    """Run the daemon until it quits and return its exit code.
+
+    ``first_action`` is performed once the daemon is up.
+    """
 
     os.environ.setdefault("QT_LOGGING_RULES", "qt.multimedia*=false")  # quiet ffmpeg chatter
     app = QApplication(sys.argv)
