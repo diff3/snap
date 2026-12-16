@@ -24,6 +24,7 @@ log = logging.getLogger(__name__)
 _cfg = CONFIG["recording"]
 FPS = _cfg["fps"]
 STOP_TIMEOUT_MS = _cfg["stop_timeout_ms"]  # after 'q', kill ffmpeg if still running
+BOTTOM_OFFSET = CONFIG["toolbar"]["bottom_offset"]  # indicator sits where the toolbar was
 
 # format -> (video codec args, audio codec args)
 CODECS = {
@@ -143,7 +144,10 @@ def default_monitor_source() -> str | None:
 
 
 class RecordingIndicator(QWidget):
-    """Pill with a pulsing dot and the elapsed time, top-center. Clicking it calls ``on_stop``."""
+    """Pill with a pulsing dot and the elapsed time, bottom-center where the toolbar was.
+
+    Clicking it calls ``on_stop``.
+    """
 
     W, H = 104, 32
 
@@ -163,11 +167,11 @@ class RecordingIndicator(QWidget):
         self.tick = QTimer(self, interval=500, timeout=self.update)
 
     def start(self):
-        """Show at the top center of the screen under the cursor and start ticking."""
+        """Show at the bottom center of the screen under the cursor and start ticking."""
 
         screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
         g = screen.availableGeometry()
-        self.move(g.center().x() - self.W // 2, g.top() + 10)
+        self.move(g.center().x() - self.W // 2, g.bottom() - BOTTOM_OFFSET - self.H)
         self.show()
         self.tick.start()
 

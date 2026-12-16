@@ -33,7 +33,7 @@ by its background to move it. The toolbar never blocks the rest of the desktop.
 recording format (MP4/OGG) · Record System Audio · Debug Mode (keeps the toolbar visible
 for Ctrl+Shift+1–4 so it can be captured).
 
-**Recording:** a pill with the elapsed time sits at the top of the screen; click it or
+**Recording:** a pill with the elapsed time sits at the bottom of the screen, where the toolbar was; click it or
 press Ctrl+Shift+5 to stop. Recordings (`Screen Recording_….mp4`/`.ogg`) are saved next to
 the screenshots and put on the clipboard as a file. In the thumbnail, a click plays the
 recording inline and a double-click opens your video player.
