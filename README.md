@@ -74,5 +74,5 @@ separately in `~/.local/state/snap/prefs.json`.
 ## Development
 
 Code layout, ownership and contracts: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-Working rules: [docs/AGENTS.md](docs/AGENTS.md). Run `make test` before committing and
-`make restart` after changing code.
+Working rules: [docs/AGENTS.md](docs/AGENTS.md). Run `make test` before committing (`make pep8-test` checks
+only PEP 8, max 99 characters per line) and `make restart` after changing code.

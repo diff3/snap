@@ -8,10 +8,10 @@ CONFIG    := $(or $(XDG_CONFIG_HOME),$(HOME)/.config)/snap/config.toml
 LOG       := $(or $(XDG_STATE_HOME),$(HOME)/.local/state)/snap/snap.log
 
 .DEFAULT_GOAL := help
-.PHONY: help install uninstall restart config logs test
+.PHONY: help install uninstall restart config logs test pep8-test
 
 help: ## Show this help
-	@grep -E '^[a-z]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-10s %s\n", $$1, $$2}'
+	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-10s %s\n", $$1, $$2}'
 
 install: ## Dependencies, Ctrl+Shift+1–5 shortcuts, start at login, and start now
 	@for p in ffmpeg xdg-user-dir notify-send gsettings pactl; do \
@@ -42,7 +42,9 @@ config: ## Create ~/.config/snap/config.toml from the defaults (never overwrites
 logs: ## Follow the log
 	@tail -n 50 -f $(LOG)
 
-test: ## Lint and run the tests
+test: pep8-test ## Lint, check PEP 8 and run the tests
 	@$(PY) -m pyflakes $(ROOT)/*.py $(ROOT)/tests/*.py
-	@$(PY) -m pycodestyle --max-line-length=99 $(ROOT)/*.py $(ROOT)/tests/*.py
 	@$(PY) -m pytest -q $(ROOT)/tests
+
+pep8-test: ## Check PEP 8 only (max 99 characters per line)
+	@$(PY) -m pycodestyle --max-line-length=99 $(ROOT)/*.py $(ROOT)/tests/*.py && echo "PEP 8: OK"
