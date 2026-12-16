@@ -19,16 +19,19 @@ from PySide6.QtGui import (QColor, QCursor, QDrag, QGuiApplication, QImage, QPai
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoSink
 from PySide6.QtWidgets import QApplication, QGraphicsDropShadowEffect, QLabel, QWidget
 
+from config import CONFIG
 from theme import ACCENT, ON_ACCENT, RECORD, SURFACE, TEXT, with_alpha
 
 log = logging.getLogger(__name__)
 
-THUMB_MAX = 220      # longest thumbnail side for screenshots, px
-VIDEO_MAX = 360      # recordings get a bigger preview so they can be watched inline
-RADIUS = 14
-MARGIN = 24          # distance from the screen edge
-SHADOW = 18          # room around the thumbnail for its shadow
-LIFETIME_MS = 4000
+_cfg = CONFIG["preview"]
+THUMB_MAX = _cfg["thumb_max"]      # longest thumbnail side for screenshots, px
+VIDEO_MAX = _cfg["video_max"]      # recordings get a bigger preview (watched inline)
+RADIUS = _cfg["radius"]
+MARGIN = _cfg["margin"]            # distance from the screen edge
+SHADOW = _cfg["shadow"]            # room around the thumbnail for its shadow
+LIFETIME_MS = _cfg["lifetime_ms"]
+SLIDE_PX = _cfg["slide_px"]        # slide-in/out distance
 
 
 class Preview(QWidget):
@@ -85,7 +88,7 @@ class Preview(QWidget):
         g = screen.availableGeometry()
         end = QPoint(g.right() - self.width() - MARGIN + SHADOW,
                      g.bottom() - self.height() - MARGIN + SHADOW)
-        self.move(end + QPoint(40, 0))
+        self.move(end + QPoint(SLIDE_PX, 0))
         self.setWindowOpacity(0.0)
         self.show()
         self._animate(b"pos", self.pos(), end, 260, QEasingCurve.OutCubic)
@@ -100,7 +103,8 @@ class Preview(QWidget):
         self.timer.stop()
         if self.player is not None:
             self.player.stop()
-        self._animate(b"pos", self.pos(), self.pos() + QPoint(40, 0), 220, QEasingCurve.InCubic)
+        self._animate(b"pos", self.pos(), self.pos() + QPoint(SLIDE_PX, 0), 220,
+                      QEasingCurve.InCubic)
         self._animate(b"windowOpacity", self.windowOpacity(), 0.0, 220,
                       QEasingCurve.InCubic, self.close)
 

@@ -16,18 +16,21 @@ from PySide6.QtCore import QProcess, QRectF, Qt, QTimer
 from PySide6.QtGui import QCursor, QFont, QGuiApplication, QPainter
 from PySide6.QtWidgets import QWidget
 
+from config import CONFIG
 from theme import RECORD, SURFACE, TEXT, with_alpha
 
 log = logging.getLogger(__name__)
 
-FPS = 30
-STOP_TIMEOUT_MS = 5000  # after 'q', kill ffmpeg if it hasn't finished by then
+_cfg = CONFIG["recording"]
+FPS = _cfg["fps"]
+STOP_TIMEOUT_MS = _cfg["stop_timeout_ms"]  # after 'q', kill ffmpeg if still running
 
 # format -> (video codec args, audio codec args)
 CODECS = {
-    "mp4": (["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
-             "-movflags", "+faststart"], ["-c:a", "aac", "-b:a", "160k"]),
-    "ogg": (["-c:v", "libtheora", "-q:v", "7", "-pix_fmt", "yuv420p"],
+    "mp4": (["-c:v", "libx264", "-preset", _cfg["mp4_preset"], "-crf", str(_cfg["mp4_crf"]),
+             "-pix_fmt", "yuv420p", "-movflags", "+faststart"],
+            ["-c:a", "aac", "-b:a", "160k"]),
+    "ogg": (["-c:v", "libtheora", "-q:v", str(_cfg["ogg_quality"]), "-pix_fmt", "yuv420p"],
             ["-c:a", "libvorbis", "-q:a", "5"]),
 }
 

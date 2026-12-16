@@ -1,0 +1,54 @@
+# Snap default configuration — the single source of truth for every tunable value.
+#
+# Don't edit this file to customise Snap. Put the keys you want to change in
+# ~/.config/snap/config.toml instead (`make config` creates it from this file);
+# anything you leave out there uses the value here.
+# Restart Snap to apply changes: make restart
+# Invalid values are ignored (with a notification) and logged to
+# ~/.local/state/snap/snap.log.
+
+[preview]
+thumb_max = 220        # longest thumbnail side for screenshots, px
+video_max = 360        # longest side for recordings (watched inline), px
+radius = 14            # corner radius, px
+margin = 24            # distance from the screen edge, px
+shadow = 18            # room around the thumbnail for its shadow, px
+lifetime_ms = 4000     # how long it stays when not hovered or playing
+slide_px = 40          # slide-in/out distance, px
+
+[toolbar]
+icon_size = 30         # mode icon size, px
+bottom_offset = 60     # distance above the bottom of the screen, px
+panel_width = 250      # Options panel width, px
+
+[selection]
+min_size = 4           # smaller drags count as a click, px
+
+[capture]
+folder_name = "Screenshots"   # sub-folder of your Pictures folder
+window_shadow_blur = 24       # shadow around window captures, px
+window_shadow_offset = 10     # vertical shadow offset, px
+window_shadow_opacity = 120   # 0–255
+
+[recording]
+fps = 30
+mp4_crf = 23                  # x264 quality: lower is better and larger (0–51)
+mp4_preset = "veryfast"       # ultrafast … veryslow: speed vs. file size
+ogg_quality = 7               # Theora quality (0–10)
+stop_timeout_ms = 5000        # kill ffmpeg if it hasn't finished by then
+
+[daemon]
+hide_delay_ms = 200           # let the toolbar leave the screen before capturing
+log_level = "INFO"            # DEBUG, INFO, WARNING or ERROR
+
+[theme]                       # colors as "#RRGGBB" or "#RRGGBBAA"
+accent = "#34D399"            # capture, selection, focus
+on_accent = "#0A1E16"         # text and icons on accent backgrounds
+record = "#FF6B5B"            # everything recording-related
+surface = "#17181B"           # toolbar, pills
+surface_raised = "#212327"    # Options panel
+text = "#E8EAED"
+muted = "#8C9198"
+hairline = "#FFFFFF1A"        # borders and separators
+dim = "#080A0C6E"             # outside the selected area
+tint = "#34D3993C"            # window highlight

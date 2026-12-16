@@ -29,6 +29,7 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication
 
 import capture
+import config
 import shortcuts
 import state
 import windows
@@ -43,7 +44,7 @@ SOCKET_NAME = f"snap-{os.getuid()}"
 LOCK_FILE = "daemon.lock"
 LOG_FILE = "snap.log"
 MAX_ACTION_LEN = 32         # longest accepted IPC line, bytes
-HIDE_DELAY_MS = 200         # let the toolbar leave the screen before capturing
+HIDE_DELAY_MS = config.CONFIG["daemon"]["hide_delay_ms"]  # toolbar off screen first
 STARTUP_WAIT_S = 3.0        # how long a client waits for a daemon that is starting
 CAPTURE_ACTIONS = {"full", "window", "area", "repeat"}
 
@@ -93,6 +94,10 @@ def run_daemon(first_action: str | None, lock: QLockFile) -> int:
         notify_error(f"Could not start: {daemon.server.errorString()}")
         return 1
     log.info("Daemon started (pid %d)", os.getpid())
+    for warning in config.WARNINGS:
+        log.warning("Config: %s", warning)
+    if config.WARNINGS:
+        notify_error(f"Some settings in {config.config_path()} were ignored; see the log.")
     if first_action:
         QTimer.singleShot(0, lambda: daemon.dispatch(first_action))
     code = app.exec()
@@ -132,7 +137,7 @@ def setup_logging():
             state.state_dir() / LOG_FILE, maxBytes=1_000_000, backupCount=2, encoding="utf-8"))
     except OSError as e:
         print(f"snap: logging to stderr only: {e}", file=sys.stderr)
-    logging.basicConfig(level=logging.INFO, handlers=handlers,
+    logging.basicConfig(level=config.CONFIG["daemon"]["log_level"], handlers=handlers,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
 

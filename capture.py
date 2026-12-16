@@ -16,10 +16,15 @@ import mss
 from PIL import Image, ImageFilter
 from PySide6.QtGui import QImage
 
+from config import CONFIG
+
 Rect = tuple[int, int, int, int]
 
 SCREENSHOT_PREFIX = "Screenshot"
 RECORDING_PREFIX = "Screen Recording"
+
+_cfg = CONFIG["capture"]
+FOLDER_NAME = _cfg["folder_name"]
 
 _MSS = getattr(mss, "MSS", None) or mss.mss  # mss >= 10 renamed the class
 
@@ -63,8 +68,9 @@ def crop(img: Image.Image, rect: Rect) -> Image.Image | None:
     return img.crop((x, y, x + w, y + h))
 
 
-def add_shadow(img: Image.Image, blur: int = 24, offset: int = 10,
-               opacity: int = 120) -> Image.Image:
+def add_shadow(img: Image.Image, blur: int = _cfg["window_shadow_blur"],
+               offset: int = _cfg["window_shadow_offset"],
+               opacity: int = _cfg["window_shadow_opacity"]) -> Image.Image:
     """Return ``img`` on a larger transparent RGBA canvas with a soft drop shadow."""
     pad = blur * 2
     canvas = Image.new("RGBA", (img.width + 2 * pad, img.height + 2 * pad), (0, 0, 0, 0))
@@ -102,14 +108,14 @@ def save_png(img: Image.Image) -> Path:
 
 
 def output_dir() -> Path:
-    """Folder for screenshots and recordings: ``<XDG Pictures>/Screenshots``, created if needed.
+    """Folder for screenshots and recordings: ``<XDG Pictures>/<FOLDER_NAME>``, created if needed.
 
     Falls back to ``~/Pictures`` when the XDG Pictures directory is not configured.
 
     Raises:
         OSError: if the folder cannot be created.
     """
-    path = _xdg_pictures_dir() / "Screenshots"
+    path = _xdg_pictures_dir() / FOLDER_NAME
     path.mkdir(parents=True, exist_ok=True)
     return path
 

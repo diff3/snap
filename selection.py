@@ -16,9 +16,10 @@ from PySide6.QtCore import QPoint, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import QCursor, QFont, QGuiApplication, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QWidget
 
+from config import CONFIG
 from theme import ACCENT, DIM, ON_ACCENT, SURFACE, TEXT, TINT, with_alpha
 
-MIN_SIZE = 4  # smaller drags count as a click
+MIN_SIZE = CONFIG["selection"]["min_size"]  # smaller drags count as a click
 
 Rect = tuple[int, int, int, int]
 

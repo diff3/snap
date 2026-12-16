@@ -19,11 +19,15 @@ from PySide6.QtGui import QColor, QCursor, QGuiApplication, QIcon, QPainter, QPe
 from PySide6.QtWidgets import (QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLabel,
                                QPushButton, QToolButton, QVBoxLayout, QWidget)
 
+from config import CONFIG
 from theme import (ACCENT, HAIRLINE, MUTED, ON_ACCENT, RECORD, SURFACE, SURFACE_RAISED, TEXT,
                    css, with_alpha)
 
+_cfg = CONFIG["toolbar"]
+ICON = _cfg["icon_size"]
+BOTTOM_OFFSET = _cfg["bottom_offset"]  # distance above the bottom of the screen
+PANEL_WIDTH = _cfg["panel_width"]
 SHADOW = 24
-ICON = 30
 PANEL_GAP = 8
 
 # (mode, tooltip), left to right. The first three match Ctrl+Shift+1/2/3.
@@ -91,7 +95,7 @@ class Toolbar(QWidget):
         """Show at the bottom center of the screen under the cursor and try to take focus."""
         screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
         g = screen.availableGeometry()
-        self.move(g.center().x() - self.width() // 2, g.bottom() - self.height() - 60 + SHADOW)
+        self.move(g.center().x() - self.width() // 2, g.bottom() - self.height() - BOTTOM_OFFSET + SHADOW)
         self.show()
         self.raise_()
         self.activateWindow()  # for Esc and 1–6; the WM may refuse, clicks still work
@@ -218,7 +222,7 @@ class Toolbar(QWidget):
             lay.addWidget(b)
 
         self._refresh_rows()
-        panel.setFixedWidth(250)
+        panel.setFixedWidth(PANEL_WIDTH)
         panel.adjustSize()
         return panel
 
