@@ -125,6 +125,10 @@ explicit tillståndsmaskin.
   daemon.
 - **Popups:** Qt-popups (t.ex. `QMenu`) tar över tangentbordet och blockerar
   Cinnamons genvägar. Använd icke-modala fönster eller paneler i stället.
+- **Cinnamons genvägar:** Cinnamon läser om egna genvägar bara när `custom-list`
+  ändras, och tar då bara bort bindningar vars id innehåller `custom`. Andra behåller
+  sitt gamla kommando tills Cinnamon startas om. Därför heter Snaps id
+  `custom-snap-*`, och `install` tar bort dem ur listan innan de läggs tillbaka.
 
 ## Medvetet öppna beslut
 
