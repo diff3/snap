@@ -8,8 +8,8 @@
 # ~/.local/state/snap/snap.log.
 
 [preview]
-thumb_max = 220        # longest thumbnail side for screenshots, px
-video_max = 360        # longest side for recordings (watched inline), px
+thumb_max = 300        # longest thumbnail side for screenshots, px
+video_max = 440        # longest side for recordings (watched inline), px
 radius = 14            # corner radius, px
 margin = 24            # distance from the screen edge, px
 shadow = 18            # room around the thumbnail for its shadow, px

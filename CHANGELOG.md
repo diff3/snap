@@ -7,6 +7,7 @@ A few lines per version about what changed for the user. The version lives in
 
 - MIT license.
 - Donations through Ko-fi, linked from the README.
+- Larger preview: 300 px for screenshots (was 220), 440 px for recordings (was 360).
 
 ## 0.1.0-beta — 2026-12-17
 
