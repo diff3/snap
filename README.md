@@ -86,8 +86,18 @@ Include:
 If a shortcut does nothing, run `make install` again and check that it runs from the
 command line: `.venv/bin/python main.py toolbar`.
 
+## Support
+
+Snap is free. If it saves you time, you can buy me a coffee:
+
+[![Support Snap on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/diff3)
+
 ## Development
 
 Code layout, ownership and contracts: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 Changes per version: [CHANGELOG.md](CHANGELOG.md).
 How to contribute: [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).
+
+## License
+
+MIT, see [LICENSE](LICENSE). Copyright (c) 2026 Magnus Pettersson.

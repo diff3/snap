@@ -3,6 +3,11 @@
 A few lines per version about what changed for the user. The version lives in
 `main.py` (`VERSION`); every release also gets a git tag `vX.Y.Z`.
 
+## Unreleased
+
+- MIT license.
+- Donations through Ko-fi, linked from the README.
+
 ## 0.1.0-beta — 2026-12-17
 
 First beta: in everyday use and handed to a few testers. Cinnamon (X11) only.
