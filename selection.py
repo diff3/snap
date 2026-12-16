@@ -6,11 +6,10 @@ Escape or right-click cancels.
 """
 
 from PySide6.QtCore import QPoint, QRect, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QCursor, QFont, QGuiApplication, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QCursor, QFont, QGuiApplication, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QWidget
+from theme import ACCENT, DIM, ON_ACCENT, SURFACE, TEXT, TINT, with_alpha
 
-DIM = QColor(0, 0, 0, 90)
-TINT = QColor(70, 140, 255, 70)
 MIN_SIZE = 4  # smaller drags are treated as a click and cancel
 
 
@@ -20,7 +19,8 @@ class SelectionOverlay(QWidget):
     selected = Signal(QRect, str)
     cancelled = Signal()
 
-    def __init__(self, frozen: QPixmap, windows: list[QRect] | None = None, mode: str = "area"):
+    def __init__(self, frozen: QPixmap, windows: list[QRect] | None = None, mode: str = "area",
+                 initial: QRect | None = None, verb: str = "Capture"):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
                          | Qt.X11BypassWindowManagerHint)  # also covers panels
         self.frozen = frozen
@@ -29,10 +29,17 @@ class SelectionOverlay(QWidget):
         self.origin: QPoint | None = None
         self.current: QPoint | None = None
         self.hover: QRect | None = None
+        self._dragging = False
         self.setMouseTracking(True)
         # Virtual desktop geometry in logical (Qt) coordinates.
         self.setGeometry(QGuiApplication.primaryScreen().virtualGeometry())
+        self.verb = verb
         self._apply_mode()
+        self._prev: tuple | None = None
+        if initial is not None and self.mode == "area" and not initial.isEmpty():
+            # Pre-select the remembered area; Enter accepts it, dragging replaces it.
+            r = self._to_widget_rect(initial)
+            self.origin, self.current = r.topLeft(), r.bottomRight() + QPoint(1, 1)
 
     def start(self):
         self.show()
@@ -88,7 +95,10 @@ class SelectionOverlay(QWidget):
 
         if self.mode == "window":
             if self.hover is not None:
-                p.fillRect(self._to_widget_rect(self.hover), TINT)
+                r = self._to_widget_rect(self.hover)
+                p.fillRect(r, TINT)
+                p.setPen(QPen(ACCENT, 2))
+                p.drawRect(r.adjusted(1, 1, -1, -1))
             return
 
         sel = self._sel_rect()
@@ -105,9 +115,16 @@ class SelectionOverlay(QWidget):
             return
 
         # Selection frame.
-        p.setPen(QPen(QColor(255, 255, 255, 230), 1))
+        p.setPen(QPen(ACCENT, 1.5))
         p.setBrush(Qt.NoBrush)
         p.drawRect(sel.adjusted(0, 0, -1, -1))
+        # Accent corner handles (crop marks) to match the toolbar icon.
+        p.setPen(QPen(ACCENT, 3.5, Qt.SolidLine, Qt.FlatCap))
+        k = min(14, sel.width() // 3, sel.height() // 3)
+        for x, y, dx, dy in ((sel.left(), sel.top(), 1, 1), (sel.right(), sel.top(), -1, 1),
+                             (sel.left(), sel.bottom(), 1, -1), (sel.right(), sel.bottom(), -1, -1)):
+            p.drawLine(x, y, x + dx * k, y)
+            p.drawLine(x, y, x, y + dy * k)
 
         # Dimension label (physical pixels) as a rounded pill near the cursor.
         img = self._to_image_rect(sel)
@@ -123,10 +140,22 @@ class SelectionOverlay(QWidget):
         pill = QRectF(pos.x(), pos.y(), w, h)
         p.setRenderHint(QPainter.Antialiasing)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(20, 20, 20, 200))
+        p.setBrush(ACCENT)
         p.drawRoundedRect(pill, h / 2, h / 2)
-        p.setPen(QColor(255, 255, 255))
+        p.setPen(ON_ACCENT)
         p.drawText(pill, Qt.AlignCenter, text)
+
+        if not self._dragging:
+            hint = f"Press Enter to {self.verb.lower()}  ·  Esc to cancel"
+            w = fm.horizontalAdvance(hint) + 24
+            x = sel.center().x() - w / 2
+            y = sel.bottom() + 12 if sel.bottom() + 12 + h < self.height() else sel.bottom() - h - 12
+            box = QRectF(max(4, min(x, self.width() - w - 4)), y, w, h)
+            p.setPen(Qt.NoPen)
+            p.setBrush(with_alpha(SURFACE, 230))
+            p.drawRoundedRect(box, h / 2, h / 2)
+            p.setPen(TEXT)
+            p.drawText(box, Qt.AlignCenter, hint)
 
     # --- input ------------------------------------------------------------
 
@@ -138,7 +167,9 @@ class SelectionOverlay(QWidget):
                 if self.hover is not None:
                     self._finish(self.hover)
             else:
+                self._prev = (self.origin, self.current)
                 self.origin = self.current = e.position().toPoint()
+                self._dragging = True
                 self.update()
 
     def mouseMoveEvent(self, e):
@@ -153,15 +184,27 @@ class SelectionOverlay(QWidget):
         if self.mode != "area" or e.button() != Qt.LeftButton or self.origin is None:
             return
         self.current = e.position().toPoint()
+        self._dragging = False
         sel = self._sel_rect()
         if sel.width() < MIN_SIZE or sel.height() < MIN_SIZE:
-            self._finish(None)
+            if self._prev and self._prev[0] is not None:
+                # A stray click keeps the pre-selected area instead of cancelling.
+                self.origin, self.current = self._prev
+                self.update()
+            else:
+                self._finish(None)
+        elif self._prev and self._prev[0] is not None:
+            self.update()  # pre-selection mode: adjust, then confirm with Enter
         else:
             self._finish(self._to_image_rect(sel))
 
     def keyPressEvent(self, e):
         if e.key() == Qt.Key_Escape:
             self._finish(None)
+        elif e.key() in (Qt.Key_Return, Qt.Key_Enter) and self.mode == "area":
+            sel = self._sel_rect()
+            if sel.width() >= MIN_SIZE and sel.height() >= MIN_SIZE:
+                self._finish(self._to_image_rect(sel))
         elif e.key() == Qt.Key_Space and self.windows and self.origin is None:
             self.mode = "area" if self.mode == "window" else "window"
             self._apply_mode()

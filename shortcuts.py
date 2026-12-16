@@ -17,10 +17,10 @@ BASE_PATH = "/org/cinnamon/desktop/keybindings/custom-keybindings/"
 # id -> (accelerator, action, label)
 BINDINGS = {
     "snap-full": ("<Primary><Shift>1", "full", "Snap: full screen"),
-    "snap-area": ("<Primary><Shift>2", "area", "Snap: select area"),
-    "snap-window": ("<Primary><Shift>3", "window", "Snap: window"),
+    "snap-window": ("<Primary><Shift>2", "window", "Snap: window"),
+    "snap-area": ("<Primary><Shift>3", "area", "Snap: select area"),
     "snap-repeat": ("<Primary><Shift>4", "repeat", "Snap: repeat last area"),
-    "snap-menu": ("<Primary><Shift>5", "menu", "Snap: menu"),
+    "snap-menu": ("<Primary><Shift>5", "toolbar", "Snap: toolbar"),
 }
 
 

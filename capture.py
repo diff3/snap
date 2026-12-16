@@ -13,38 +13,57 @@ from PySide6.QtGui import QImage
 _MSS = getattr(mss, "MSS", None) or mss.mss  # mss >= 10 renamed the class
 
 
-def grab_all_screens() -> Image.Image:
-    """Capture the entire virtual desktop (all monitors) as a PIL image."""
+def grab_all_screens(pointer: bool = False) -> Image.Image:
+    """Capture the entire virtual desktop (all monitors); optionally draw the mouse pointer."""
     with _MSS() as sct:
         shot = sct.grab(sct.monitors[0])
-        return Image.frombytes("RGB", shot.size, shot.rgb)
+        img = Image.frombytes("RGB", shot.size, shot.rgb)
+    if pointer:
+        import windows  # X11 only; imported lazily
+        cur = windows.cursor_image()
+        if cur is not None:
+            cimg, x, y = cur
+            img.paste(cimg, (x, y), cimg)
+    return img
 
 
-def pictures_dir() -> Path:
-    """Resolve the XDG Pictures directory, creating it if needed."""
+def xdg_dir(name: str, fallback: str) -> Path:
+    """Resolve an XDG user directory (PICTURES, VIDEOS…), creating it if needed."""
     path = None
     try:
-        out = subprocess.run(["xdg-user-dir", "PICTURES"], capture_output=True,
+        out = subprocess.run(["xdg-user-dir", name], capture_output=True,
                              text=True, timeout=2).stdout.strip()
-        # xdg-user-dir falls back to $HOME when PICTURES is unset; ignore that.
+        # xdg-user-dir falls back to $HOME when the dir is unset; ignore that.
         if out and Path(out) != Path.home():
             path = Path(out)
     except (OSError, subprocess.SubprocessError):
         pass
-    path = path or Path.home() / "Pictures"
+    path = path or Path.home() / fallback
     path.mkdir(parents=True, exist_ok=True)
     return path
 
 
-def save(img: Image.Image) -> Path:
-    """Save as PNG with a timestamped name, avoiding collisions."""
-    folder = pictures_dir()
-    stem = datetime.now().strftime("Screenshot_%Y-%m-%d_%H-%M-%S")
-    target = folder / f"{stem}.png"
+def output_dir() -> Path:
+    """Where screenshots and recordings go: <XDG Pictures>/Screenshots."""
+    path = xdg_dir("PICTURES", "Pictures") / "Screenshots"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def unique_path(folder: Path, prefix: str, ext: str) -> Path:
+    """Timestamped file name in folder, with a numeric suffix on collision."""
+    stem = datetime.now().strftime(f"{prefix}_%Y-%m-%d_%H-%M-%S")
+    target = folder / f"{stem}.{ext}"
     n = 1
     while target.exists():
-        target = folder / f"{stem}_{n}.png"
+        target = folder / f"{stem}_{n}.{ext}"
         n += 1
+    return target
+
+
+def save(img: Image.Image) -> Path:
+    """Save as PNG with a timestamped name, avoiding collisions."""
+    target = unique_path(output_dir(), "Screenshot", "png")
     img.save(target, "PNG")
     return target
 
@@ -72,25 +91,56 @@ def add_shadow(img: Image.Image, blur: int = 24, offset: int = 10,
 
 # --- last selected area (for "repeat last area") ---------------------------
 
-def _state_file() -> Path:
+def _state_file(name: str) -> Path:
     base = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
-    return base / "snap" / "last_area.json"
+    return base / "snap" / name
 
 
-def save_last_area(rect: tuple[int, int, int, int]) -> None:
+def _write_state(name: str, value) -> None:
     try:
-        f = _state_file()
+        f = _state_file(name)
         f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(json.dumps(rect))
+        f.write_text(json.dumps(value))
     except OSError:
         pass  # non-essential
 
 
-def load_last_area() -> tuple[int, int, int, int] | None:
+def _read_state(name: str, default=None):
     try:
-        return tuple(json.loads(_state_file().read_text()))
-    except (OSError, ValueError, TypeError):
-        return None
+        return json.loads(_state_file(name).read_text())
+    except (OSError, ValueError):
+        return default
+
+
+def save_last_area(rect: tuple[int, int, int, int]) -> None:
+    _write_state("last_area.json", rect)
+
+
+def load_last_area() -> tuple[int, int, int, int] | None:
+    r = _read_state("last_area.json")
+    return tuple(r) if isinstance(r, list) and len(r) == 4 else None
+
+
+DEFAULT_PREFS = {
+    "thumbnail": True,          # show floating thumbnail
+    "remember": True,           # remember last selection (area mode)
+    "pointer": False,           # show mouse pointer
+    "record_format": "mp4",     # mp4 | ogg
+    "record_audio": False,      # record system audio
+    "debug": False,             # keep the toolbar visible for Ctrl+Shift+1–4
+}
+
+
+def load_prefs() -> dict:
+    prefs = dict(DEFAULT_PREFS)
+    stored = _read_state("prefs.json", {})
+    if isinstance(stored, dict):
+        prefs.update({k: v for k, v in stored.items() if k in DEFAULT_PREFS})
+    return prefs
+
+
+def save_prefs(prefs: dict) -> None:
+    _write_state("prefs.json", prefs)
 
 
 def to_qimage(img: Image.Image) -> QImage:

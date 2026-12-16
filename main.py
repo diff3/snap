@@ -4,7 +4,7 @@
 Usage:
   main.py                     run the background daemon
   main.py <action>            trigger an action (starts the daemon if needed)
-                              full | area | window | repeat | menu | quit
+                              full | area | window | repeat | toolbar | quit
   main.py install-shortcuts   register Ctrl+Shift+1..5 in Cinnamon
   main.py uninstall-shortcuts remove them again
 """
@@ -14,8 +14,8 @@ import signal
 import subprocess
 import sys
 
-from PySide6.QtCore import QRect, QTimer
-from PySide6.QtGui import QPixmap
+from PySide6.QtCore import QMimeData, QRect, QTimer, QUrl
+from PySide6.QtGui import QCursor, QGuiApplication, QPixmap
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication
 
@@ -23,37 +23,21 @@ import capture
 import clipboard
 import shortcuts
 import windows
-from palette import Command, Palette
-from preview import Countdown, Preview
+from preview import Preview
+from recorder import Recorder, RecordingIndicator
 from selection import SelectionOverlay
+from toolbar import Toolbar
 
 SOCKET_NAME = f"snap-{os.getuid()}"
-TIMER_SECONDS = 5
-
-COMMANDS = [
-    Command("full", "Capture Entire Screen", "Ctrl+Shift+1", "video-display", "screenshot all"),
-    Command("area", "Capture Selected Area", "Ctrl+Shift+2", "edit-select-all", "region crop"),
-    Command("window", "Capture Window", "Ctrl+Shift+3", "window-new", "app"),
-    Command("repeat", "Repeat Last Area", "Ctrl+Shift+4", "view-refresh", "again previous"),
-    Command("full-timer", f"Capture Entire Screen in {TIMER_SECONDS} Seconds", "",
-            "alarm-symbolic", "timer delay"),
-    Command("area-timer", f"Capture Selected Area in {TIMER_SECONDS} Seconds", "",
-            "alarm-symbolic", "timer delay region"),
-    Command("window-timer", f"Capture Window in {TIMER_SECONDS} Seconds", "",
-            "alarm-symbolic", "timer delay"),
-    Command("open-last", "Open Last Screenshot", "", "image-x-generic", "show view"),
-    Command("open-folder", "Show Screenshots Folder", "", "folder-pictures", "pictures files"),
-    Command("quit", "Quit Snap", "", "application-exit", "exit stop"),
-]
-ACTIONS = {c.id for c in COMMANDS} | {"menu"}
+CAPTURE_ACTIONS = {"full", "area", "window", "repeat"}
+ACTIONS = {"full", "area", "window", "repeat", "toolbar", "menu", "quit"}
 
 
 def notify_error(msg: str) -> None:
     """Report an error without a modal dialog: desktop notification, else stderr."""
     print(f"snap: {msg}", file=sys.stderr)
     try:
-        subprocess.Popen(["notify-send", "-a", "Snap", "-i", "dialog-error",
-                          "Screenshot failed", msg])
+        subprocess.Popen(["notify-send", "-a", "Snap", "-i", "dialog-error", "Snap", msg])
     except OSError:
         pass
 
@@ -78,9 +62,12 @@ class Daemon:
     def __init__(self, app: QApplication):
         self.app = app
         self.preview: Preview | None = None
-        self.busy = False  # an overlay, menu or countdown is active
+        self.busy = False   # a selection overlay is active
+        self.toolbar: Toolbar | None = None  # non-modal: other shortcuts keep working
         self.active = None  # keeps that window referenced so Python doesn't GC it
-        self.last_path = None
+        self.prefs = capture.load_prefs()
+        self.recorder: Recorder | None = None
+        self.indicator: RecordingIndicator | None = None
         self.server = QLocalServer()
         QLocalServer.removeServer(SOCKET_NAME)  # clean up a stale socket
         if not self.server.listen(SOCKET_NAME):
@@ -97,23 +84,30 @@ class Daemon:
         conn.disconnected.connect(conn.deleteLater)
 
     def dispatch(self, action: str):
+        # While recording, the toolbar shortcut (Ctrl+Shift+5) stops the recording.
+        if self.recorder is not None and action in ("toolbar", "menu"):
+            self.stop_recording()
+            return
         if self.busy and action != "quit":
             return
         handlers = {
+            # Direct shortcuts: no remembered selection.
             "full": lambda: self.capture_full(),
             "area": lambda: self.select("area"),
             "window": lambda: self.select("window"),
             "repeat": self.capture_repeat,
-            "full-timer": lambda: self.after_countdown(self.capture_full),
-            "area-timer": lambda: self.select("area", delay=True),
-            "window-timer": lambda: self.select("window", delay=True),
-            "open-last": self.open_last,
-            "open-folder": lambda: self._open(capture.pictures_dir()),
-            "menu": self.show_menu,
-            "quit": self.app.quit,
+            "toolbar": self.show_toolbar,
+            "menu": self.show_toolbar,  # old name
+            "quit": self.quit,
         }
         handler = handlers.get(action)
         if handler is None:
+            return
+        # Debug mode (Options): shortcuts leave the toolbar visible so it can be captured.
+        if self.toolbar is not None and action in CAPTURE_ACTIONS and not self.prefs["debug"]:
+            # Get the toolbar off the screen before capturing.
+            self.toolbar.dismiss()
+            QTimer.singleShot(200, lambda: self._guard(handler))
             return
         try:
             handler()
@@ -132,9 +126,6 @@ class Daemon:
             self.preview = None
         self.app.processEvents()  # make sure it's gone before grabbing
 
-    def _open(self, path):
-        subprocess.Popen(["xdg-open", str(path)], start_new_session=True)
-
     def _guard(self, fn):
         """Run fn, reporting errors as notifications."""
         try:
@@ -142,40 +133,57 @@ class Daemon:
         except Exception as e:
             notify_error(str(e))
 
-    def after_countdown(self, fn):
+    # --- toolbar (Ctrl+Shift+5) -------------------------------------------
+
+    def show_toolbar(self):
+        if self.toolbar is not None:  # Ctrl+Shift+5 again toggles it off
+            self.toolbar.dismiss()
+            return
         self._close_preview()
-        self.busy = True
+        bar = self.toolbar = Toolbar(self.prefs)
+        bar.prefs_changed.connect(lambda: capture.save_prefs(self.prefs))
+        # Let the toolbar disappear from the screen before capturing.
+        bar.run.connect(lambda mode: QTimer.singleShot(200, lambda: self.run_mode(mode)))
+        bar.destroyed.connect(lambda: setattr(self, "toolbar", None))
+        bar.popup()
 
-        def done():
+    def run_mode(self, mode: str):
+        """Execute a toolbar mode, honoring the remembered selection."""
+        try:
+            kind, target = mode.split("-")
+            record = kind == "record"
+            if target == "full":
+                self.record_screen() if record else self.capture_full()
+            else:
+                remembered = None
+                if target == "area" and self.prefs["remember"]:
+                    last = capture.load_last_area()
+                    remembered = QRect(*last) if last else None
+                self.select(target, record=record, initial=remembered)
+        except Exception as e:
             self.busy = False
-            self._guard(fn)
-        self.active = Countdown(TIMER_SECONDS, done)
-        self.active.start()
+            notify_error(str(e))
 
-    # --- actions ----------------------------------------------------------
+    # --- screenshots ------------------------------------------------------
 
     def capture_full(self):
         self._close_preview()
-        self._deliver(capture.grab_all_screens())
+        self._deliver(capture.grab_all_screens(self.prefs["pointer"]))
 
     def capture_repeat(self):
         last = capture.load_last_area()
-        if last is None:  # nothing to repeat yet: behave like Ctrl+Shift+2
+        if last is None:  # nothing to repeat yet: behave like Ctrl+Shift+3
             self.select("area")
             return
         self._close_preview()
-        img = capture.crop(capture.grab_all_screens(), *last)
+        img = capture.crop(capture.grab_all_screens(self.prefs["pointer"]), *last)
         if img is None:
             notify_error("The last area is no longer on screen.")
             return
         self._deliver(img)
 
-    def select(self, mode: str, delay: bool = False):
-        """Freeze the screen and let the user pick an area or a window.
-
-        With delay, the region is chosen now and captured fresh after a countdown
-        (like the macOS timer option).
-        """
+    def select(self, mode: str, record: bool = False, initial: QRect | None = None):
+        """Freeze the screen and let the user pick an area or a window."""
         self._close_preview()
         img = capture.grab_all_screens()
         try:
@@ -183,13 +191,22 @@ class Daemon:
         except Exception:
             wins = []  # window mode unavailable; area still works
         self.busy = True
-        overlay = self.active = SelectionOverlay(QPixmap.fromImage(capture.to_qimage(img)), wins, mode)
+        overlay = self.active = SelectionOverlay(
+            QPixmap.fromImage(capture.to_qimage(img)), wins, mode, initial,
+            "Record" if record else "Capture")
 
         def chosen(rect: QRect, chosen_mode: str):
             self.busy = False
             r = rect_tuple(rect)
             if chosen_mode == "area":
                 capture.save_last_area(r)
+            if record:
+                # Clamp to the screen: x11grab fails on out-of-bounds regions.
+                x, y = max(0, r[0]), max(0, r[1])
+                w = min(img.width, r[0] + r[2]) - x
+                h = min(img.height, r[1] + r[3]) - y
+                self._guard(lambda: self.start_recording((x, y, w, h)))
+                return
 
             def shoot(source):
                 part = capture.crop(source, *r)
@@ -197,10 +214,7 @@ class Daemon:
                     return
                 self._deliver(capture.add_shadow(part) if chosen_mode == "window" else part)
 
-            if delay:
-                self.after_countdown(lambda: shoot(capture.grab_all_screens()))
-            else:
-                self._guard(lambda: shoot(img))
+            self._guard(lambda: shoot(img))
 
         def cancelled():
             self.busy = False
@@ -209,30 +223,8 @@ class Daemon:
         overlay.cancelled.connect(cancelled)
         overlay.start()
 
-    def open_last(self):
-        if self.last_path and self.last_path.exists():
-            self._open(self.last_path)
-            return
-        shots = sorted(capture.pictures_dir().glob("Screenshot_*.png"),
-                       key=lambda p: p.stat().st_mtime)
-        if shots:
-            self._open(shots[-1])
-
-    def show_menu(self):
-        self._close_preview()
-        self.busy = True
-        menu = self.active = Palette(COMMANDS)
-
-        def triggered(cmd_id):
-            # Let the menu disappear from the screen before capturing.
-            QTimer.singleShot(150, lambda: self.dispatch(cmd_id))
-
-        menu.triggered.connect(triggered)
-        menu.destroyed.connect(lambda: setattr(self, "busy", False))
-        menu.popup()
-
     def _deliver(self, img):
-        """Save, copy to clipboard and show the floating preview."""
+        """Copy to clipboard, save and show the thumbnail."""
         qimg = capture.to_qimage(img)
         clipboard.copy_image(qimg)
         try:
@@ -240,10 +232,67 @@ class Daemon:
         except OSError as e:
             notify_error(f"Could not save screenshot (copied to clipboard): {e}")
             return
-        self.last_path = path
-        self.preview = Preview(qimg, path)
-        self.preview.destroyed.connect(lambda: setattr(self, "preview", None))
-        self.preview.popup()
+        if self.prefs["thumbnail"]:
+            self.preview = Preview(qimg, path)
+            self.preview.destroyed.connect(lambda: setattr(self, "preview", None))
+            self.preview.popup()
+
+    # --- recording --------------------------------------------------------
+
+    def record_screen(self):
+        """Record the monitor under the cursor (in physical pixels)."""
+        screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
+        g, dpr = screen.geometry(), screen.devicePixelRatio()
+        self.start_recording((round(g.x() * dpr), round(g.y() * dpr),
+                              round(g.width() * dpr), round(g.height() * dpr)))
+
+    def start_recording(self, rect):
+        if rect[2] < 16 or rect[3] < 16:
+            return
+        self._close_preview()
+        fmt = self.prefs["record_format"]
+        path = capture.unique_path(capture.output_dir(), "Screen Recording", fmt)
+        self.recorder = Recorder(rect, path, fmt, self.prefs["record_audio"],
+                                 self._recording_done, self._recording_failed,
+                                 pointer=self.prefs["pointer"])
+        self.indicator = RecordingIndicator(self.recorder, self.stop_recording)
+        self.indicator.start()
+
+    def stop_recording(self):
+        if self.recorder is not None:
+            self.recorder.stop()
+        if self.indicator is not None:
+            self.indicator.close()
+            self.indicator = None
+
+    def _recording_done(self, path):
+        x, y, w, h = self.recorder.rect
+        self.recorder = None
+        # Clipboard gets the file itself, so it can be pasted into a file manager or chat.
+        mime = QMimeData()
+        mime.setUrls([QUrl.fromLocalFile(str(path))])
+        QGuiApplication.clipboard().setMimeData(mime)
+        if not self.prefs["thumbnail"]:
+            return
+        # Thumbnail: the recorded region as it looks now (≈ the last frame).
+        thumb = capture.crop(capture.grab_all_screens(), x, y, w, h)
+        if thumb is not None:
+            self.preview = Preview(capture.to_qimage(thumb), path, video=True)
+            self.preview.destroyed.connect(lambda: setattr(self, "preview", None))
+            self.preview.popup()
+
+    def _recording_failed(self, msg):
+        self.recorder = None
+        self.stop_recording()
+        notify_error(f"Recording failed: {msg}")
+
+    def quit(self):
+        if self.recorder is not None:  # finish the file before exiting
+            self.recorder.on_finished = lambda _p: self.app.quit()
+            self.recorder.on_error = lambda _m: self.app.quit()
+            self.recorder.stop()
+        else:
+            self.app.quit()
 
 
 def main():

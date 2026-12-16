@@ -7,10 +7,13 @@ from PySide6.QtCore import (QEasingCurve, QMimeData, QPoint, QPointF, QPropertyA
                             QTimer, QUrl)
 from PySide6.QtGui import (QColor, QCursor, QDrag, QGuiApplication, QImage, QPainter,
                            QPainterPath, QPen, QPixmap)
+from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoSink
 from PySide6.QtWidgets import QApplication, QGraphicsDropShadowEffect, QLabel, QWidget
+from theme import ACCENT, ON_ACCENT, RECORD, SURFACE, TEXT, with_alpha
 
 THUMB_MAX = 220      # longest thumbnail side, px
-RADIUS = 10
+VIDEO_MAX = 360      # recordings get a bigger preview so they can be watched inline
+RADIUS = 14
 MARGIN = 24          # distance from screen edge
 SHADOW = 18          # room around the thumbnail for the shadow
 LIFETIME_MS = 4000
@@ -29,6 +32,24 @@ def _rounded(pix: QPixmap, radius: int) -> QPixmap:
     p.setClipping(False)
     p.setPen(QColor(0, 0, 0, 60))
     p.drawRoundedRect(QRectF(out.rect()).adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
+    p.end()
+    return out
+
+
+def _with_play_badge(pix: QPixmap) -> QPixmap:
+    """Overlay a round play symbol so recordings are recognizable."""
+    out = QPixmap(pix)
+    p = QPainter(out)
+    p.setRenderHint(QPainter.Antialiasing)
+    c = QPointF(out.width() / 2, out.height() / 2)
+    r = min(22, out.height() / 4)
+    p.setPen(Qt.NoPen)
+    p.setBrush(RECORD)
+    p.drawEllipse(c, r, r)
+    p.setBrush(QColor(255, 255, 255))
+    t = r * 0.45
+    p.drawPolygon([QPointF(c.x() - t * 0.7, c.y() - t), QPointF(c.x() - t * 0.7, c.y() + t),
+                   QPointF(c.x() + t, c.y())])
     p.end()
     return out
 
@@ -64,10 +85,10 @@ class CloseButton(QWidget):
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(QPen(QColor(255, 255, 255, 90), 1))
-        p.setBrush(QColor(30, 30, 30, 235 if self.hovered else 190))
+        p.setPen(Qt.NoPen)
+        p.setBrush(ACCENT if self.hovered else with_alpha(SURFACE, 210))
         p.drawEllipse(QRectF(0.5, 0.5, self.SIZE - 1, self.SIZE - 1))
-        pen = QPen(QColor(255, 255, 255), 1.6)
+        pen = QPen(ON_ACCENT if self.hovered else TEXT, 1.6)
         pen.setCapStyle(Qt.RoundCap)
         p.setPen(pen)
         c, d = self.SIZE / 2, 4
@@ -78,7 +99,7 @@ class CloseButton(QWidget):
 class Preview(QWidget):
     """Frameless, always-on-top, non-focus-stealing thumbnail. Click opens the file."""
 
-    def __init__(self, image: QImage, path: Path):
+    def __init__(self, image: QImage, path: Path, video: bool = False):
         super().__init__(None, Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
                          | Qt.WindowDoesNotAcceptFocus)
         self.path = path
@@ -88,11 +109,13 @@ class Preview(QWidget):
         self.setCursor(Qt.PointingHandCursor)
 
         self.image = image
-        thumb = QPixmap.fromImage(image.scaled(THUMB_MAX, THUMB_MAX, Qt.KeepAspectRatio,
+        self.video = video
+        size = VIDEO_MAX if video else THUMB_MAX
+        thumb = QPixmap.fromImage(image.scaled(size, size, Qt.KeepAspectRatio,
                                                Qt.SmoothTransformation))
         self.thumb = thumb
-        label = QLabel(self)
-        label.setPixmap(_rounded(thumb, RADIUS))
+        self.label = label = QLabel(self)
+        label.setPixmap(_rounded(_with_play_badge(thumb) if video else thumb, RADIUS))
         label.move(SHADOW, SHADOW)
         label.resize(thumb.size())
         shadow = QGraphicsDropShadowEffect(label)
@@ -111,6 +134,66 @@ class Preview(QWidget):
         self._anims = []
         self._dragging = False
         self._closing = False
+        self._hovered = False
+        self.player = None
+        if video:
+            self._setup_player()
+
+    # --- inline video playback --------------------------------------------
+
+    def _setup_player(self):
+        self.player = QMediaPlayer(self)
+        self.audio = QAudioOutput(self)
+        self.player.setAudioOutput(self.audio)
+        self.sink = QVideoSink(self)
+        self.player.setVideoSink(self.sink)
+        self.sink.videoFrameChanged.connect(self._on_frame)
+        self.player.mediaStatusChanged.connect(self._on_status)
+        self.player.playbackStateChanged.connect(self._on_state)
+        self.player.setSource(QUrl.fromLocalFile(str(self.path)))
+        self._frame = self.thumb
+
+    def _on_frame(self, frame):
+        img = frame.toImage()
+        if img.isNull():
+            return
+        self._frame = QPixmap.fromImage(img.scaled(self.thumb.size(), Qt.IgnoreAspectRatio,
+                                                   Qt.SmoothTransformation))
+        self._render()
+
+    def _render(self):
+        """Current frame + progress bar (+ play badge when not playing), rounded."""
+        pix = QPixmap(self._frame)
+        playing = self.player.playbackState() == QMediaPlayer.PlayingState
+        dur = self.player.duration()
+        if dur > 0 and (playing or self.player.position() > 0):
+            p = QPainter(pix)
+            p.fillRect(0, pix.height() - 3, pix.width(), 3, QColor(0, 0, 0, 120))
+            p.fillRect(0, pix.height() - 3, round(pix.width() * self.player.position() / dur), 3,
+                       ACCENT)
+            p.end()
+        if not playing:
+            pix = _with_play_badge(pix)
+        self.label.setPixmap(_rounded(pix, RADIUS))
+
+    def _on_state(self, state):
+        self._render()
+        if state == QMediaPlayer.PlayingState:
+            self.timer.stop()  # never disappear mid-playback
+        elif not self._hovered and not self._closing:
+            self.timer.start()
+
+    def _on_status(self, status):
+        if status == QMediaPlayer.EndOfMedia:
+            self.player.setPosition(0)
+            self._frame = self.thumb
+            self._render()
+
+    def toggle_play(self):
+        if self.player.playbackState() == QMediaPlayer.PlayingState:
+            self.player.pause()
+        else:
+            self.player.play()
 
     def _target_pos(self) -> QPoint:
         screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
@@ -144,21 +227,27 @@ class Preview(QWidget):
             return
         self._closing = True
         self.timer.stop()
+        if self.player is not None:
+            self.player.stop()
         self._animate(b"pos", self.pos(), self.pos() + QPoint(40, 0), 220, QEasingCurve.InCubic)
         self._animate(b"windowOpacity", self.windowOpacity(), 0.0, 220,
                       QEasingCurve.InCubic, self.close)
 
     # Hovering keeps the preview alive, like macOS.
     def enterEvent(self, _):
+        self._hovered = True
         self.timer.stop()
         self.close_btn.show()
 
     def leaveEvent(self, _):
+        self._hovered = False
         if not self._dragging:
             self.close_btn.hide()
-            self.timer.start()
+            if self.player is None or self.player.playbackState() != QMediaPlayer.PlayingState:
+                self.timer.start()
 
-    # Click opens the file; dragging drops it anywhere (file manager, chat, browser…).
+    # Click opens the file (videos: play/pause, double-click opens);
+    # dragging drops it anywhere (file manager, chat, browser…).
     def mousePressEvent(self, e):
         self._press = e.position().toPoint() if e.button() == Qt.LeftButton else None
 
@@ -173,7 +262,8 @@ class Preview(QWidget):
 
         mime = QMimeData()
         mime.setUrls([QUrl.fromLocalFile(str(self.path))])
-        mime.setImageData(self.image)
+        if not self.video:
+            mime.setImageData(self.image)
         drag = QDrag(self)
         drag.setMimeData(mime)
         thumb = self.thumb.scaled(160, 160, Qt.KeepAspectRatio, Qt.SmoothTransformation)
@@ -186,54 +276,20 @@ class Preview(QWidget):
         self.dismiss()
 
     def mouseReleaseEvent(self, e):
-        if e.button() == Qt.LeftButton and getattr(self, "_press", None) is not None:
-            subprocess.Popen(["xdg-open", str(self.path)], start_new_session=True)
+        clicked = e.button() == Qt.LeftButton and getattr(self, "_press", None) is not None
         self._press = None
+        if self.player is not None:
+            if clicked:
+                self.toggle_play()
+            return
+        if clicked:
+            self._open()
         self.dismiss()
 
+    def mouseDoubleClickEvent(self, e):
+        if self.player is not None and e.button() == Qt.LeftButton:
+            self._open()
+            self.dismiss()
 
-class Countdown(QWidget):
-    """Small round countdown badge in the bottom-right corner for timed captures."""
-
-    SIZE = 64
-
-    def __init__(self, seconds: int, on_done):
-        super().__init__(None, Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
-                         | Qt.WindowDoesNotAcceptFocus | Qt.WindowTransparentForInput)
-        self.setAttribute(Qt.WA_TranslucentBackground)
-        self.setAttribute(Qt.WA_ShowWithoutActivating)
-        self.setAttribute(Qt.WA_DeleteOnClose)
-        self.left = seconds
-        self.on_done = on_done
-        self.resize(self.SIZE, self.SIZE)
-        self.tick = QTimer(self, interval=1000, timeout=self._tick)
-
-    def start(self):
-        screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
-        g = screen.availableGeometry()
-        self.move(g.right() - self.SIZE - MARGIN, g.bottom() - self.SIZE - MARGIN)
-        self.show()
-        self.tick.start()
-
-    def _tick(self):
-        self.left -= 1
-        if self.left > 0:
-            self.update()
-            return
-        self.tick.stop()
-        self.close()
-        # Give the compositor a moment to remove the badge before capturing.
-        QTimer.singleShot(150, self.on_done)
-
-    def paintEvent(self, _):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(20, 20, 20, 200))
-        p.drawEllipse(self.rect().adjusted(2, 2, -2, -2))
-        font = p.font()
-        font.setPointSize(20)
-        font.setBold(True)
-        p.setFont(font)
-        p.setPen(QColor(255, 255, 255))
-        p.drawText(self.rect(), Qt.AlignCenter, str(self.left))
+    def _open(self):
+        subprocess.Popen(["xdg-open", str(self.path)], start_new_session=True)

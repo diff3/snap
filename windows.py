@@ -49,3 +49,19 @@ def list_windows() -> list[tuple[int, int, int, int]]:
         return rects
     finally:
         d.close()
+
+
+def cursor_image():
+    """Current mouse pointer as (PIL RGBA image, x, y) of its top-left corner, or None."""
+    from PIL import Image
+    d = display.Display()
+    try:
+        d.xfixes_query_version()  # required before other XFIXES requests
+        c = d.xfixes_get_cursor_image(d.screen().root)
+        data = b"".join(int(p & 0xFFFFFFFF).to_bytes(4, "little") for p in c.cursor_image)
+        img = Image.frombytes("RGBA", (c.width, c.height), data, "raw", "BGRa")
+        return img, c.x - c.xhot, c.y - c.yhot
+    except Exception:
+        return None
+    finally:
+        d.close()
