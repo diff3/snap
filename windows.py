@@ -1,67 +1,103 @@
-"""List visible top-level windows (X11, EWMH) for window capture."""
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 
-from Xlib import X, display
+"""X11 queries: visible top-level windows (EWMH) and the mouse pointer image (XFIXES).
 
-SKIP_TYPES = {"_NET_WM_WINDOW_TYPE_DOCK", "_NET_WM_WINDOW_TYPE_DESKTOP"}
+Rectangles are (x, y, w, h) in root-window pixels, i.e. the same coordinates as a
+full-desktop screenshot.
+"""
+
+import logging
+
+from PIL import Image
+from Xlib import X, display, error
+
+log = logging.getLogger(__name__)
+
+SKIP_TYPES = ("_NET_WM_WINDOW_TYPE_DOCK", "_NET_WM_WINDOW_TYPE_DESKTOP")
+ALL_DESKTOPS = 0xFFFFFFFF
 
 
 def list_windows() -> list[tuple[int, int, int, int]]:
-    """Return (x, y, w, h) of visible windows in root coordinates, topmost first.
+    """Visible windows on the current desktop, topmost first.
 
-    Rects include the WM decoration (_NET_FRAME_EXTENTS) and exclude the
-    invisible shadow margin of client-side-decorated windows (_GTK_FRAME_EXTENTS).
+    Panels and the desktop are skipped, as are minimized windows. A window that
+    disappears while being inspected is skipped too.
+
+    Raises:
+        Xlib.error.DisplayError: if the X display cannot be opened.
     """
     d = display.Display()
     try:
         root = d.screen().root
-        atom = d.intern_atom
-
-        def prop(win, name):
-            p = win.get_full_property(atom(name), X.AnyPropertyType)
-            return list(p.value) if p else []
-
-        hidden = atom("_NET_WM_STATE_HIDDEN")
-        skip_types = {atom(n) for n in SKIP_TYPES}
-        current = (prop(root, "_NET_CURRENT_DESKTOP") or [0])[0]
+        hidden = d.intern_atom("_NET_WM_STATE_HIDDEN")
+        skip_types = {d.intern_atom(n) for n in SKIP_TYPES}
+        current = (_prop(d, root, "_NET_CURRENT_DESKTOP") or [0])[0]
 
         rects = []
-        for wid in reversed(prop(root, "_NET_CLIENT_LIST_STACKING")):
+        for wid in reversed(_prop(d, root, "_NET_CLIENT_LIST_STACKING")):
             w = d.create_resource_object("window", wid)
             try:
-                if hidden in prop(w, "_NET_WM_STATE"):
+                if hidden in _prop(d, w, "_NET_WM_STATE"):
                     continue
-                if skip_types & set(prop(w, "_NET_WM_WINDOW_TYPE")):
+                if skip_types & set(_prop(d, w, "_NET_WM_WINDOW_TYPE")):
                     continue
-                desk = prop(w, "_NET_WM_DESKTOP")
-                if desk and desk[0] not in (current, 0xFFFFFFFF):
+                desktop = _prop(d, w, "_NET_WM_DESKTOP")
+                if desktop and desktop[0] not in (current, ALL_DESKTOPS):
                     continue
-                g = w.get_geometry()
+                geom = w.get_geometry()
                 pos = root.translate_coords(w, 0, 0)
-                x, y, ww, hh = pos.x, pos.y, g.width, g.height
-                fl, fr, ft, fb = prop(w, "_NET_FRAME_EXTENTS") or [0, 0, 0, 0]
-                gl, gr, gt, gb = prop(w, "_GTK_FRAME_EXTENTS") or [0, 0, 0, 0]
-                x, y = x - fl + gl, y - ft + gt
-                ww, hh = ww + fl + fr - gl - gr, hh + ft + fb - gt - gb
-                if ww > 1 and hh > 1:
-                    rects.append((x, y, ww, hh))
-            except Exception:  # window vanished while we were looking
+                rect = outer_rect((pos.x, pos.y, geom.width, geom.height),
+                                  _prop(d, w, "_NET_FRAME_EXTENTS"),
+                                  _prop(d, w, "_GTK_FRAME_EXTENTS"))
+            except error.XError as e:  # the window vanished while we looked at it
+                log.debug("Skipping window %#x: %s", wid, e)
                 continue
+            if rect[2] > 1 and rect[3] > 1:
+                rects.append(rect)
         return rects
     finally:
         d.close()
 
 
-def cursor_image():
-    """Current mouse pointer as (PIL RGBA image, x, y) of its top-left corner, or None."""
-    from PIL import Image
-    d = display.Display()
+def outer_rect(client: tuple[int, int, int, int], frame: list[int],
+               gtk: list[int]) -> tuple[int, int, int, int]:
+    """Visible window rectangle from the client area and its EWMH extents.
+
+    ``frame`` (_NET_FRAME_EXTENTS) is the WM decoration to add; ``gtk``
+    (_GTK_FRAME_EXTENTS) is the invisible CSD shadow margin to remove. Each is
+    [left, right, top, bottom] or empty when the property is absent.
+    """
+    x, y, w, h = client
+    fl, fr, ft, fb = frame or (0, 0, 0, 0)
+    gl, gr, gt, gb = gtk or (0, 0, 0, 0)
+    return x - fl + gl, y - ft + gt, w + fl + fr - gl - gr, h + ft + fb - gt - gb
+
+
+def cursor_image() -> tuple[Image.Image, int, int] | None:
+    """The mouse pointer as (RGBA image, x, y of its top-left corner), or None if unavailable."""
     try:
-        d.xfixes_query_version()  # required before other XFIXES requests
+        d = display.Display()
+    except error.DisplayError as e:
+        log.warning("No X display for the pointer: %s", e)
+        return None
+    try:
+        if not d.has_extension("XFIXES"):
+            return None
+        d.xfixes_query_version()  # required before any other XFIXES request
         c = d.xfixes_get_cursor_image(d.screen().root)
+        # 32-bit premultiplied ARGB, one int per pixel.
         data = b"".join(int(p & 0xFFFFFFFF).to_bytes(4, "little") for p in c.cursor_image)
         img = Image.frombytes("RGBA", (c.width, c.height), data, "raw", "BGRa")
         return img, c.x - c.xhot, c.y - c.yhot
-    except Exception:
+    except error.XError as e:
+        log.warning("Could not read the pointer image: %s", e)
         return None
     finally:
         d.close()
+
+
+def _prop(d: display.Display, win, name: str) -> list[int]:
+    """Values of an X property as a list, or [] if the property is not set."""
+    p = win.get_full_property(d.intern_atom(name), X.AnyPropertyType)
+    return list(p.value) if p else []

@@ -1,7 +1,13 @@
-"""Screen capture, file saving and image conversion helpers."""
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 
-import json
-import os
+"""Screen pixels and output files.
+
+Owns grabbing the screen, cropping and decorating images, converting them for Qt,
+and the output folder with its file naming. All rectangles are ``Rect`` =
+(x, y, w, h) in screenshot pixels relative to the X root window.
+"""
+
 import subprocess
 from datetime import datetime
 from pathlib import Path
@@ -10,141 +16,68 @@ import mss
 from PIL import Image, ImageFilter
 from PySide6.QtGui import QImage
 
+Rect = tuple[int, int, int, int]
+
+SCREENSHOT_PREFIX = "Screenshot"
+RECORDING_PREFIX = "Screen Recording"
+
 _MSS = getattr(mss, "MSS", None) or mss.mss  # mss >= 10 renamed the class
 
 
-def grab_all_screens(pointer: bool = False) -> Image.Image:
-    """Capture the entire virtual desktop (all monitors); optionally draw the mouse pointer."""
+# --- screen and images -------------------------------------------------------
+
+def grab_all_screens() -> Image.Image:
+    """Capture the entire virtual desktop (all monitors) as an RGB image.
+
+    Raises:
+        mss.exception.ScreenShotError: if the X server cannot be read.
+    """
     with _MSS() as sct:
         shot = sct.grab(sct.monitors[0])
-        img = Image.frombytes("RGB", shot.size, shot.rgb)
-    if pointer:
-        import windows  # X11 only; imported lazily
-        cur = windows.cursor_image()
-        if cur is not None:
-            cimg, x, y = cur
-            img.paste(cimg, (x, y), cimg)
-    return img
+        return Image.frombytes("RGB", shot.size, shot.rgb)
 
 
-def xdg_dir(name: str, fallback: str) -> Path:
-    """Resolve an XDG user directory (PICTURES, VIDEOS…), creating it if needed."""
-    path = None
-    try:
-        out = subprocess.run(["xdg-user-dir", name], capture_output=True,
-                             text=True, timeout=2).stdout.strip()
-        # xdg-user-dir falls back to $HOME when the dir is unset; ignore that.
-        if out and Path(out) != Path.home():
-            path = Path(out)
-    except (OSError, subprocess.SubprocessError):
-        pass
-    path = path or Path.home() / fallback
-    path.mkdir(parents=True, exist_ok=True)
-    return path
+def draw_pointer(img: Image.Image, pointer: tuple[Image.Image, int, int] | None) -> None:
+    """Composite the mouse pointer (RGBA image, x, y) onto ``img`` in place. None is a no-op."""
+    if pointer is not None:
+        cursor, x, y = pointer
+        img.paste(cursor, (x, y), cursor)
 
 
-def output_dir() -> Path:
-    """Where screenshots and recordings go: <XDG Pictures>/Screenshots."""
-    path = xdg_dir("PICTURES", "Pictures") / "Screenshots"
-    path.mkdir(parents=True, exist_ok=True)
-    return path
-
-
-def unique_path(folder: Path, prefix: str, ext: str) -> Path:
-    """Timestamped file name in folder, with a numeric suffix on collision."""
-    stem = datetime.now().strftime(f"{prefix}_%Y-%m-%d_%H-%M-%S")
-    target = folder / f"{stem}.{ext}"
-    n = 1
-    while target.exists():
-        target = folder / f"{stem}_{n}.{ext}"
-        n += 1
-    return target
-
-
-def save(img: Image.Image) -> Path:
-    """Save as PNG with a timestamped name, avoiding collisions."""
-    target = unique_path(output_dir(), "Screenshot", "png")
-    img.save(target, "PNG")
-    return target
-
-
-def crop(img: Image.Image, x: int, y: int, w: int, h: int) -> Image.Image | None:
-    """Crop, clamped to the image. Returns None if nothing is left."""
-    l, t = max(0, x), max(0, y)
-    r, b = min(img.width, x + w), min(img.height, y + h)
-    if r - l < 1 or b - t < 1:
+def clamp(rect: Rect, width: int, height: int) -> Rect | None:
+    """Intersect ``rect`` with a width×height screen. None if nothing is left."""
+    x, y, w, h = rect
+    left, top = max(0, x), max(0, y)
+    right, bottom = min(width, x + w), min(height, y + h)
+    if right - left < 1 or bottom - top < 1:
         return None
-    return img.crop((l, t, r, b))
+    return left, top, right - left, bottom - top
+
+
+def crop(img: Image.Image, rect: Rect) -> Image.Image | None:
+    """Crop ``rect`` out of ``img``, clamped to its bounds. None if nothing is left."""
+    r = clamp(rect, img.width, img.height)
+    if r is None:
+        return None
+    x, y, w, h = r
+    return img.crop((x, y, x + w, y + h))
 
 
 def add_shadow(img: Image.Image, blur: int = 24, offset: int = 10,
                opacity: int = 120) -> Image.Image:
-    """Place the image on a transparent canvas with a soft drop shadow (macOS window style)."""
+    """Return ``img`` on a larger transparent RGBA canvas with a soft drop shadow."""
     pad = blur * 2
     canvas = Image.new("RGBA", (img.width + 2 * pad, img.height + 2 * pad), (0, 0, 0, 0))
     shadow = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
-    shadow.paste((0, 0, 0, opacity), (pad, pad + offset, pad + img.width, pad + offset + img.height))
+    shadow.paste((0, 0, 0, opacity),
+                 (pad, pad + offset, pad + img.width, pad + offset + img.height))
     canvas = Image.alpha_composite(canvas, shadow.filter(ImageFilter.GaussianBlur(blur)))
     canvas.paste(img.convert("RGBA"), (pad, pad))
     return canvas
 
 
-# --- last selected area (for "repeat last area") ---------------------------
-
-def _state_file(name: str) -> Path:
-    base = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
-    return base / "snap" / name
-
-
-def _write_state(name: str, value) -> None:
-    try:
-        f = _state_file(name)
-        f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(json.dumps(value))
-    except OSError:
-        pass  # non-essential
-
-
-def _read_state(name: str, default=None):
-    try:
-        return json.loads(_state_file(name).read_text())
-    except (OSError, ValueError):
-        return default
-
-
-def save_last_area(rect: tuple[int, int, int, int]) -> None:
-    _write_state("last_area.json", rect)
-
-
-def load_last_area() -> tuple[int, int, int, int] | None:
-    r = _read_state("last_area.json")
-    return tuple(r) if isinstance(r, list) and len(r) == 4 else None
-
-
-DEFAULT_PREFS = {
-    "thumbnail": True,          # show floating thumbnail
-    "remember": True,           # remember last selection (area mode)
-    "pointer": False,           # show mouse pointer
-    "record_format": "mp4",     # mp4 | ogg
-    "record_audio": False,      # record system audio
-    "debug": False,             # keep the toolbar visible for Ctrl+Shift+1–4
-}
-
-
-def load_prefs() -> dict:
-    prefs = dict(DEFAULT_PREFS)
-    stored = _read_state("prefs.json", {})
-    if isinstance(stored, dict):
-        prefs.update({k: v for k, v in stored.items() if k in DEFAULT_PREFS})
-    return prefs
-
-
-def save_prefs(prefs: dict) -> None:
-    _write_state("prefs.json", prefs)
-
-
 def to_qimage(img: Image.Image) -> QImage:
-    """Convert a PIL image (RGB or RGBA) to a QImage that owns its own buffer."""
+    """Convert an RGB or RGBA PIL image to a QImage that owns its own buffer."""
     if img.mode == "RGBA":
         data = img.tobytes("raw", "RGBA")
         qimg = QImage(data, img.width, img.height, img.width * 4, QImage.Format_RGBA8888)
@@ -153,3 +86,53 @@ def to_qimage(img: Image.Image) -> QImage:
         data = img.tobytes("raw", "RGB")
         qimg = QImage(data, img.width, img.height, img.width * 3, QImage.Format_RGB888)
     return qimg.copy()  # detach from the Python bytes buffer
+
+
+# --- output files ------------------------------------------------------------
+
+def save_png(img: Image.Image) -> Path:
+    """Save ``img`` as a new timestamped PNG in the output folder and return its path.
+
+    Raises:
+        OSError: if the folder or file cannot be written.
+    """
+    target = unique_path(output_dir(), SCREENSHOT_PREFIX, "png")
+    img.save(target, "PNG")
+    return target
+
+
+def output_dir() -> Path:
+    """Folder for screenshots and recordings: ``<XDG Pictures>/Screenshots``, created if needed.
+
+    Falls back to ``~/Pictures`` when the XDG Pictures directory is not configured.
+
+    Raises:
+        OSError: if the folder cannot be created.
+    """
+    path = _xdg_pictures_dir() / "Screenshots"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def unique_path(folder: Path, prefix: str, ext: str, now: datetime | None = None) -> Path:
+    """``<prefix>_YYYY-MM-DD_HH-MM-SS.<ext>`` in ``folder``; ``_1``, ``_2``… on collision."""
+    stem = (now or datetime.now()).strftime(f"{prefix}_%Y-%m-%d_%H-%M-%S")
+    target = folder / f"{stem}.{ext}"
+    n = 1
+    while target.exists():
+        target = folder / f"{stem}_{n}.{ext}"
+        n += 1
+    return target
+
+
+def _xdg_pictures_dir() -> Path:
+    """The user's XDG Pictures directory, or ``~/Pictures`` if it is not set."""
+    try:
+        out = subprocess.run(["xdg-user-dir", "PICTURES"], capture_output=True,
+                             text=True, timeout=2).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        out = ""
+    # xdg-user-dir answers $HOME when the directory is not configured.
+    if out and Path(out) != Path.home():
+        return Path(out)
+    return Path.home() / "Pictures"

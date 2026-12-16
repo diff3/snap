@@ -1,3 +1,6 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+
 """Snap's visual identity: one place for colors and shape constants."""
 
 from PySide6.QtGui import QColor
