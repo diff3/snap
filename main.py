@@ -258,7 +258,7 @@ class Daemon:
 
         try:
             fn()
-        except Exception as e:  # noqa: BLE001 — the action boundary (docs/AGENTS.md)
+        except Exception as e:  # noqa: BLE001 — the action boundary (docs/CONTRIBUTING.md)
             log.exception("Action failed")
             self.overlay = None
             notify_error(str(e) or type(e).__name__)

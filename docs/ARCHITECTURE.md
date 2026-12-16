@@ -1,156 +1,162 @@
-# ARCHITECTURE.md — Snap
+# Snap architecture
 
-## Riktning
+This document explains how Snap is put together: which data exists, who owns it, how
+the modules talk to each other, and the platform quirks that shaped the design. Read
+it before changing anything larger than a single function. How to write the code is in
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
-> **Data först. Funktionalitet därefter. Abstraktion vid behov.**
+## Overview
 
-För varje område frågar vi först:
-
-1. Vilken data behövs?
-2. Hur representeras den tydligt och validerbart?
-3. Vem äger den?
-4. Vilka operationer behövs på den?
-5. Vilket kontrakt behöver andra delar använda?
-
-Först därefter avgörs om implementationen är en funktion, modul eller klass.
-
-## Översikt
-
-Snap är en enda långlivad bakgrundsprocess (daemon). Cinnamon äger de globala
-kortkommandona och kör `main.py <action>`, som skickar åtgärden till daemonen över en
-lokal socket. Daemonen äger urklippet (krav på X11), inställningarna i minnet och
-orkestrerar resten. En låsfil garanterar att bara en daemon körs.
-
-Varför en daemon:
-
-- **Urklipp på X11:** innehållet ägs av processen som satte det och försvinner när den
-  avslutas.
-- **Tillstånd mellan tangenttryck:** pågående inspelning (Ctrl+Shift+5 stoppar den),
-  öppet verktygsfält, miniatyr som ligger kvar.
-- **Snabbhet:** att starta Python + Qt tar ungefär en sekund; en daemon svarar direkt.
+Snap is a single long-running background process, the daemon. Cinnamon owns the global
+shortcuts and runs `main.py <action>` when one is pressed. That short-lived process
+sends the action to the daemon over a local socket and exits. The daemon owns the
+clipboard, keeps the preferences in memory and runs every flow. A lock file makes sure
+only one daemon runs.
 
 ```
-Cinnamon-genväg ─▶ main.py <action> ─(QLocalSocket)─▶ Daemon.dispatch
-                                                        │
-   frys skärm (capture) ─▶ välj område/fönster (selection, windows)
-        ─▶ beskär ─▶ urklipp (daemon) ─▶ spara (capture) ─▶ miniatyr (preview)
-   eller: välj område ─▶ spela in (recorder) ─▶ stoppa ─▶ urklipp ─▶ miniatyr
+Cinnamon shortcut ─▶ main.py <action> ─(QLocalSocket)─▶ Daemon.dispatch
+                                                          │
+   freeze screen (capture) ─▶ pick area/window (selection, windows)
+        ─▶ crop ─▶ clipboard (daemon) ─▶ save (capture) ─▶ thumbnail (preview)
+   or:  pick area ─▶ record (recorder) ─▶ stop ─▶ clipboard ─▶ thumbnail
 ```
 
-## Data och ägare
+### Why a daemon
 
-| Data | Representation | Ägare | Kommentar |
+- **The X11 clipboard.** Clipboard content belongs to the process that set it and
+  disappears when that process exits. A process that captured and quit would leave an
+  empty clipboard.
+- **State between key presses.** A recording in progress (Ctrl+Shift+5 stops it), an
+  open toolbar, a thumbnail still on screen.
+- **Speed.** Starting Python and Qt takes about a second; a running daemon answers at
+  once. A capture takes about a quarter of a second from key press to saved file.
+
+## Data and owners
+
+Each piece of data has exactly one owner. Other parts ask the owner for changes rather
+than changing the data themselves.
+
+| Data | Representation | Owner | Notes |
 |---|---|---|---|
-| Skärmens pixlar | PIL `Image` (RGB), hela virtuella skrivbordet | `capture.py` | Fryses en gång per åtgärd; markering beskär från samma bild. |
-| Rektanglar | `(x, y, w, h)` i **skärmbildens fysiska pixlar**, relativt rotfönstret | skapas av `selection.py`/`windows.py`, används av alla | Widgets räknar om logiska ↔ fysiska koordinater internt och exponerar bara fysiska. |
-| Fönstergeometri | lista av `(fönster-id, rektangel)`, översta först | `windows.py` | Inkluderar WM-ram, exkluderar CSD-skugga. |
-| Fönsterbild | PIL Image av fönstrets egna pixlar | `windows.py` | Via XComposite, så fönster som ligger ovanpå inte följer med. Utan kompositor: beskärning av skärmbilden. |
-| Muspekare | `(RGBA Image, x, y)` | `windows.py` | Via XFIXES. |
-| Konfiguration | `config/default.toml` (alla värden, enda källan) + användarens `~/.config/snap/config.toml` | `config.py` | Läses en gång vid start. Ogiltiga användarvärden ignoreras och rapporteras. |
-| Val i verktygsfältet | `prefs.json`: platt dict, nycklar enligt `DEFAULT_PREFS` | `state.py` (läs/skriv/validera), daemonen (håller i minnet, enda som ändrar) | Ogiltiga och okända värden ignoreras vid inläsning. Atomisk skrivning. |
-| Senaste område | `last_area.json`: `[x, y, w, h]` | `state.py` | |
-| Utdatafiler | `~/Pictures/Screenshots/Screenshot_…png`, `Screen Recording_….mp4/.ogg` | `capture.py` (sökväg, namn, kollisioner) | |
-| Pågående inspelning | ffmpeg-process + rektangel + sökväg | `recorder.py` (`Recorder`) | Stoppas med `q` på stdin så filen avslutas korrekt. |
-| Kortkommandon | Cinnamon custom keybindings via `gsettings` | `shortcuts.py` | |
-| Färger och form | konstanter | `theme.py` | |
+| Screen pixels | PIL `Image` (RGB) of the whole virtual desktop | `capture.py` | Frozen once per action; the selection is cropped from that same image. |
+| Rectangles | `(x, y, w, h)` in the screenshot's physical pixels, relative to the root window | created by `selection.py` and `windows.py`, used everywhere | Widgets convert between logical and physical coordinates internally and only expose physical ones. |
+| Window geometry | list of `(window id, rect)`, topmost first | `windows.py` | Includes the window manager's frame, excludes client-side shadows. |
+| Window image | PIL `Image` of the window's own pixels | `windows.py` | Read through XComposite, so windows lying on top are not included. Without a compositor, the screenshot is cropped instead. |
+| Mouse pointer | `(RGBA Image, x, y)` | `windows.py` | Read through XFIXES. |
+| Configuration | `config/default.toml` (every value, the single source of defaults) overlaid by the user's `~/.config/snap/config.toml` | `config.py` | Read once at start-up. Invalid user values are ignored and reported. |
+| Toolbar options | `prefs.json`: a flat dict with the keys of `DEFAULT_PREFS` | `state.py` reads, writes and validates; the daemon holds them in memory and is the only one that changes them | Invalid and unknown values are dropped on load. Written atomically. |
+| Last area | `last_area.json`: `[x, y, w, h]` | `state.py` | |
+| Output files | `~/Pictures/Screenshots/Screenshot_….png` and `Screen Recording_….mp4/.ogg` | `capture.py` (folder, names, collisions) | |
+| Recording in progress | ffmpeg process, rectangle and path | `recorder.py` (`Recorder`) | Stopped with `q` on stdin so ffmpeg finalises the file. |
+| Shortcuts | Cinnamon custom keybindings, through `gsettings` | `shortcuts.py` | |
+| Colours and shape | constants | `theme.py` | Values come from the config. |
 
-Tillståndsfilerna, loggen (`snap.log`, roterad) och låsfilen ligger i
-`$XDG_STATE_HOME/snap/` (normalt `~/.local/state/snap/`).
+The state files, the log (`snap.log`, rotated at 1 MB, two old files kept) and the lock
+file live in `$XDG_STATE_HOME/snap/`, normally `~/.local/state/snap/`.
 
-## Moduler och ansvar
+## Modules
 
-| Modul | Ansvar | Känner inte till |
+| Module | Responsible for | Knows nothing about |
 |---|---|---|
-| `main.py` | Daemon: IPC, dispatch, orkestrering av flöden, urklipp, inställningar i minnet, loggning | Hur widgets ritas |
-| `capture.py` | Skärmfångst, beskärning, skugga, utdatamapp och filnamn | Qt-fönster |
-| `state.py` | Tillståndsfiler: val i verktygsfältet, senaste område | Qt |
-| `config.py` | Konfiguration: standardvärden + användarens värden, validering | Qt |
-| `windows.py` | X11-frågor: fönsterlista, fönsterbild, muspekare | Qt |
-| `selection.py` | Fryst overlay för område/fönster; returnerar en rektangel eller avbryt | Filer, urklipp |
-| `preview.py` | Flytande miniatyr: öppna, dra, stäng, spela upp video | Hur bilden togs |
-| `recorder.py` | ffmpeg-inspelning och inspelningsindikatorn | Markering, filnamn |
-| `toolbar.py` | Verktygsfältet och Options-panelen; meddelar vald åtgärd och ändrade val | Hur åtgärden utförs |
-| `shortcuts.py` | Registrera/avregistrera Cinnamon-genvägar | Daemonen |
-| `theme.py` | Visuell identitet | |
+| `main.py` | The daemon: IPC, dispatch, orchestrating the flows, clipboard, preferences in memory, logging | How widgets are drawn |
+| `capture.py` | Grabbing the screen, cropping, the window shadow, output folder and file names | Qt windows |
+| `state.py` | State files: toolbar options and the last area | Qt |
+| `config.py` | Configuration: defaults plus the user's values, validation | Qt |
+| `windows.py` | X11 queries: window list, window image, mouse pointer | Qt |
+| `selection.py` | The frozen overlay for picking an area or window; returns a rectangle or a cancel | Files, clipboard |
+| `preview.py` | The floating thumbnail: open, drag, close, play video | How the image was taken |
+| `recorder.py` | Recording with ffmpeg and the recording indicator | Selection, file names |
+| `toolbar.py` | The toolbar and its Options panel; reports the chosen mode and changed options | How a mode is carried out |
+| `shortcuts.py` | Registering and removing the Cinnamon shortcuts | The daemon |
+| `theme.py` | The visual identity | |
 
-Endast `main.py` kopplar ihop moduler. Övriga moduler beror inte på varandra, med
-undantag för `config.py` (värden) och `theme.py` (färger).
+Only `main.py` connects modules. The others don't depend on each other, apart from
+reading values from `config.py` and colours from `theme.py`.
 
-## Kontrakt
+## Contracts
 
-**IPC:** en rad UTF-8 per åtgärd, t.ex. `full\n`. Giltiga åtgärder är `full`, `window`,
-`area`, `repeat`, `toolbar`, `quit`. Okända åtgärder ignoreras. Socketnamn:
-`snap-<uid>`.
+**IPC.** One ASCII line per action, e.g. `full\n`. The valid actions are `full`,
+`window`, `area`, `repeat`, `toolbar` and `quit`. Anything else, and lines longer than
+32 bytes, is logged and ignored. The socket is named `snap-<uid>`.
 
-**Markering:** `SelectionOverlay` signalerar antingen `selected(rect, mode)` med
-`rect` i fysiska pixlar och `mode` = `"area" | "window"`, eller `cancelled()`. Exakt
-en av dem, en gång.
+**Selection.** `SelectionOverlay` emits either `selected(rect, mode)`, with `rect` in
+physical pixels and `mode` being `"area"` or `"window"`, or `cancelled()`. Exactly one
+of them, exactly once.
 
-**Verktygsfält:** `Toolbar` signalerar `run(mode)` där `mode` är
-`"capture-full" | "capture-window" | "capture-area" | "record-full" | "record-window" |
-"record-area"`, och `pref_changed(key, value)` när ett val ändrats. Verktygsfältet visar
-bara en kopia av inställningarna; daemonen validerar (`state.is_valid_pref`) och sparar.
+**Toolbar.** `Toolbar` emits `run(mode)`, where `mode` is one of `"capture-full"`,
+`"capture-window"`, `"capture-area"`, `"record-full"`, `"record-window"` and
+`"record-area"`, and `pref_changed(key, value)` when an option changes. The toolbar only
+shows a copy of the preferences; the daemon validates the change
+(`state.is_valid_pref`) and saves it.
 
-**Inspelning:** `Recorder(rect, path, fmt, audio, pointer, on_finished, on_error)`.
-Startar ffmpeg eller kastar `RecorderError`. Efter `stop()` anropas exakt en av
-`on_finished(path)` och `on_error(message)`.
+**Recording.** `Recorder(rect, path, fmt, audio, pointer, on_finished, on_error)`
+either starts ffmpeg or raises `RecorderError`. After `stop()`, exactly one of
+`on_finished(path)` and `on_error(message)` is called.
 
-**Konfiguration:** `config.CONFIG[section][key]`, med samma typ som i `default.toml`.
-Moduler läser sina värden till modulkonstanter vid import.
+**Configuration.** `config.CONFIG[section][key]`, with the same type as in
+`default.toml`. Modules copy their values into module constants at import time, which
+is why the daemon needs a restart after a config change.
 
-**Fel:** fel som användaren ska se rapporteras med `notify_error` (skrivbordsnotis och
-logg). `Daemon._safely` är den enda platsen där breda exceptions fångas; alla åtgärder,
-även de som körs senare via signaler, går igenom den.
+**Errors.** Errors the user should see go through `notify_error` (a desktop
+notification plus the log). `Daemon._safely` is the only place that catches broad
+exceptions, and every action passes through it, including steps that run later from
+signals.
 
-## Tillstånd i daemonen
+## Daemon states
 
-Daemonen har i praktiken dessa lägen: **ledig**, **verktygsfält öppet**,
-**markering pågår**, **inspelning pågår**. Idag representeras de av fälten `overlay`,
-`toolbar` och `recorder`. Regler:
+The daemon is in practice in one of four modes: **idle**, **toolbar open**,
+**selecting** or **recording**. Today they are represented by the fields `overlay`,
+`toolbar` and `recorder`. The rules:
 
-- Under markering ignoreras nya åtgärder (utom `quit`).
-- Verktygsfältet är icke-modalt; genvägar fungerar medan det är öppet och stänger det
-  först (om inte Debug Mode är på).
-- Under inspelning stoppar `toolbar` inspelningen.
+- While selecting, new actions are ignored, except `quit`.
+- The toolbar is not modal. Shortcuts keep working while it is open and close it first,
+  unless Debug Mode is on, so the toolbar itself can be captured.
+- While recording, `toolbar` stops the recording.
 
-Om fler lägen eller fler otillåtna kombinationer tillkommer ska detta göras till en
-explicit tillståndsmaskin.
+If more modes or more forbidden combinations appear, this should become an explicit
+state machine.
 
-## Plattformsval
+## Platform notes
 
-- **X11-specifikt:** fönster utan WM (`X11BypassWindowManagerHint`) med explicit
-  input-grab för markeringen, `x11grab` för inspelning, XFIXES för muspekaren, XComposite för fönsterbilden,
-  EWMH för fönsterlistan.
-- **Urklipp:** på X11 ägs urklippet av den process som satte det; därför är Snap en
-  daemon.
-- **Popups:** Qt-popups (t.ex. `QMenu`) tar över tangentbordet och blockerar
-  Cinnamons genvägar. Använd icke-modala fönster eller paneler i stället.
-- **Cinnamons genvägar:** Cinnamon läser om egna genvägar bara när `custom-list`
-  ändras, och tar då bara bort bindningar vars id innehåller `custom`. Andra behåller
-  sitt gamla kommando tills Cinnamon startas om. Därför heter Snaps id
-  `custom-snap-*`, och `install` tar bort dem ur listan innan de läggs tillbaka.
+These are the X11 and Cinnamon details that shaped the design. Each one cost time to
+find, so keep them in mind before changing the related code.
 
-## Medvetet öppna beslut
+- **X11 features used:** a window that bypasses the window manager
+  (`X11BypassWindowManagerHint`), with explicit input grabs, for the selection overlay;
+  `x11grab` for recording; XFIXES for the mouse pointer; XComposite for window images;
+  EWMH properties for the window list.
+- **The clipboard** belongs to the process that set it, hence the daemon.
+- **Popups block shortcuts.** Qt popups such as `QMenu` grab the keyboard, and Cinnamon
+  can't see its shortcuts while they are open. That is why the Options panel is part of
+  the toolbar window instead of a menu.
+- **Cinnamon caches custom shortcuts.** It reloads them only when `custom-list`
+  changes, and then removes only bindings whose id contains `custom`. Other bindings
+  keep running their old command until Cinnamon restarts. That is why Snap's ids are
+  `custom-snap-*`, and why `make install` takes them out of the list before adding them
+  back.
 
-- **Wayland-stöd.** Snap kräver X11 idag. GNOME och KDE kör Wayland som standard;
-  Cinnamon, MATE och Xfce kör fortfarande X11 (Cinnamons Wayland-session är
-  experimentell). Målet är Cinnamon, så X11 räcker tills vidare. Om Wayland behövs:
-  en separat backend där bara `capture.py`, `windows.py`, `recorder.py` och
-  `shortcuts.py` får en Wayland-variant, medan overlay, förhandsvisning, verktygsfält,
-  konfiguration och sparande blir kvar.
-  - Helskärm och område: Screenshot-portalen (xdg-desktop-portal), ofta med en
-    tillståndsdialog.
-  - Inspelning: ScreenCast-portalen + PipeWire i stället för `x11grab`.
-  - Kortkommandon: GlobalShortcuts-portalen där den finns, annars skrivbordets egna
-    inställningar.
-  - Fönsterläge: program ser inte andra fönster på Wayland, så fönsterlista och
-    fönsterbild kräver skrivbordsspecifik kod (GNOME/KDE) eller får tas bort.
-- HiDPI med blandade skalfaktorer mellan skärmar.
-- Paketering och distribution (namn, ikon, autostart-installation).
-- Om fler val ska finnas i verktygsfältet än de nuvarande.
+## Open decisions
 
-## Tester
+These are known limits that have been left open on purpose.
 
-`tests/` täcker ren logik och felvägar: rektanglar och beskärning, filnamn, inläsning av
-tillstånd och konfiguration (även trasiga filer), IPC-tolkning, ffmpeg-argument och
-fönstergeometri. Qt-gränssnittet verifieras genom att köra appen.
+- **Wayland.** Snap needs X11. GNOME and KDE use Wayland by default; Cinnamon, MATE and
+  Xfce still use X11, and Cinnamon's Wayland session is experimental. Snap targets
+  Cinnamon, so X11 is enough for now. Wayland support would be a separate backend in
+  which only `capture.py`, `windows.py`, `recorder.py` and `shortcuts.py` get a Wayland
+  version, while the overlay, preview, toolbar, config and saving stay as they are:
+  - full screen and area: the Screenshot portal (xdg-desktop-portal), often with a
+    permission dialog;
+  - recording: the ScreenCast portal and PipeWire instead of `x11grab`;
+  - shortcuts: the GlobalShortcuts portal where available, otherwise the desktop's own
+    settings;
+  - window mode: on Wayland, programs can't see other windows, so the window list and
+    window image need desktop-specific code (GNOME, KDE) or must be dropped.
+- **HiDPI with different scale factors** on different monitors is untested.
+- **Packaging and distribution** (name, icon, installing autostart).
+- **More toolbar options** than the current ones.
+
+## Tests
+
+`tests/` covers pure logic and error paths: rectangles and cropping, file names,
+loading state and config (including broken files), IPC parsing, ffmpeg arguments and
+window geometry. The Qt interface is checked by running the app.

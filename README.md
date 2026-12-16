@@ -90,6 +90,4 @@ command line: `.venv/bin/python main.py toolbar`.
 
 Code layout, ownership and contracts: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 Changes per version: [CHANGELOG.md](CHANGELOG.md).
-Working rules: [docs/AGENTS.md](docs/AGENTS.md). Run `make test` before committing
-(`make pep8-test` checks only PEP 8, max 99 characters per line) and `make restart` after
-changing code.
+How to contribute: [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).
