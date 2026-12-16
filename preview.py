@@ -42,6 +42,7 @@ class Preview(QWidget):
 
         ``image`` is the full-size capture (for a recording: a representative frame).
         """
+
         super().__init__(None, Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
                          | Qt.WindowDoesNotAcceptFocus)
         self.setAttribute(Qt.WA_TranslucentBackground)
@@ -84,6 +85,7 @@ class Preview(QWidget):
 
     def popup(self):
         """Slide in from the right while fading in, then start the dismiss timer."""
+
         screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
         g = screen.availableGeometry()
         end = QPoint(g.right() - self.width() - MARGIN + SHADOW,
@@ -97,12 +99,15 @@ class Preview(QWidget):
 
     def dismiss(self):
         """Slide out, fade and close (idempotent)."""
+
         if self._closing:
             return
+
         self._closing = True
         self.timer.stop()
         if self.player is not None:
             self.player.stop()
+
         self._animate(b"pos", self.pos(), self.pos() + QPoint(SLIDE_PX, 0), 220,
                       QEasingCurve.InCubic)
         self._animate(b"windowOpacity", self.windowOpacity(), 0.0, 220,
@@ -112,57 +117,71 @@ class Preview(QWidget):
 
     def enterEvent(self, _):
         """Hovering keeps the preview alive and shows the close button."""
+
         self._hovered = True
         self.timer.stop()
         self.close_btn.show()
 
     def leaveEvent(self, _):
         """Restart the dismiss timer unless dragging or playing."""
+
         self._hovered = False
         if self._dragging:
             return
+
         self.close_btn.hide()
         if not self._playing():
             self.timer.start()
 
     def mousePressEvent(self, e):
         """Remember where a possible click or drag started."""
+
         self._press = e.position().toPoint() if e.button() == Qt.LeftButton else None
 
     def mouseMoveEvent(self, e):
         """Start a drag once the pointer has moved far enough."""
+
         if self._press is None:
             return
+
         if (e.position().toPoint() - self._press).manhattanLength() < QApplication.startDragDistance():
             return
+
         self._press = None
         self._drag()
 
     def mouseReleaseEvent(self, e):
         """Click: play/pause a recording, or open a screenshot and dismiss."""
+
         clicked = e.button() == Qt.LeftButton and self._press is not None
         self._press = None
         if self.player is not None:
             if clicked:
                 self._toggle_play()
+
             return
+
         if clicked:
             self._open()
+
         self.dismiss()
 
     def mouseDoubleClickEvent(self, e):
         """Double-click on a recording opens it in the default player."""
+
         if self.player is not None and e.button() == Qt.LeftButton:
             self._open()
             self.dismiss()
 
     def _drag(self):
         """Drag the file (and, for screenshots, the image) into another app; then dismiss."""
+
         self.timer.stop()
         mime = QMimeData()
         mime.setUrls([QUrl.fromLocalFile(str(self.path))])
         if not self.video:
             mime.setImageData(self.image)
+
         drag = QDrag(self)
         drag.setMimeData(mime)
         icon = self.thumb.scaled(160, 160, Qt.KeepAspectRatio, Qt.SmoothTransformation)
@@ -176,6 +195,7 @@ class Preview(QWidget):
 
     def _open(self):
         """Open the file with the default application."""
+
         try:
             subprocess.Popen(["xdg-open", str(self.path)], start_new_session=True)
         except OSError as e:
@@ -185,6 +205,7 @@ class Preview(QWidget):
 
     def _setup_player(self):
         """Create a player that renders frames into the thumbnail label."""
+
         self.player = QMediaPlayer(self)
         self.audio = QAudioOutput(self)
         self.player.setAudioOutput(self.audio)
@@ -198,11 +219,13 @@ class Preview(QWidget):
 
     def _playing(self) -> bool:
         """True while a recording is playing inline."""
+
         return (self.player is not None
                 and self.player.playbackState() == QMediaPlayer.PlayingState)
 
     def _toggle_play(self):
         """Play or pause the recording."""
+
         if self._playing():
             self.player.pause()
         else:
@@ -210,15 +233,18 @@ class Preview(QWidget):
 
     def _on_frame(self, frame):
         """Show a new video frame, scaled to the thumbnail."""
+
         img = frame.toImage()
         if img.isNull():
             return
+
         self._frame = QPixmap.fromImage(img.scaled(self.thumb.size(), Qt.IgnoreAspectRatio,
                                                    Qt.SmoothTransformation))
         self._render()
 
     def _on_state(self, state):
         """Never disappear while playing; resume the timer when paused."""
+
         self._render()
         if state == QMediaPlayer.PlayingState:
             self.timer.stop()
@@ -227,6 +253,7 @@ class Preview(QWidget):
 
     def _on_status(self, status):
         """Rewind to the start (and the thumbnail) when the recording ends."""
+
         if status == QMediaPlayer.EndOfMedia:
             self.player.setPosition(0)
             self._frame = self.thumb
@@ -234,6 +261,7 @@ class Preview(QWidget):
 
     def _render(self):
         """Current frame + progress bar, with the play badge unless playing."""
+
         pix = QPixmap(self._frame)
         duration = self.player.duration()
         if duration > 0 and (self._playing() or self.player.position() > 0):
@@ -242,12 +270,15 @@ class Preview(QWidget):
             p.fillRect(0, pix.height() - 3,
                        round(pix.width() * self.player.position() / duration), 3, ACCENT)
             p.end()
+
         if not self._playing():
             pix = _with_play_badge(pix)
+
         self.label.setPixmap(_rounded(pix))
 
     def _animate(self, prop: bytes, start, end, ms: int, curve, done=None):
         """Run a property animation on the window, optionally calling ``done`` afterwards."""
+
         a = QPropertyAnimation(self, prop, self)
         a.setDuration(ms)
         a.setStartValue(start)
@@ -255,6 +286,7 @@ class Preview(QWidget):
         a.setEasingCurve(curve)
         if done:
             a.finished.connect(done)
+
         self._anims.append(a)
         a.start()
 
@@ -266,6 +298,7 @@ class CloseButton(QWidget):
 
     def __init__(self, parent: QWidget, on_click):
         """Child button of ``parent`` that calls ``on_click()`` when clicked."""
+
         super().__init__(parent)
         self.on_click = on_click
         self.hovered = False
@@ -274,26 +307,31 @@ class CloseButton(QWidget):
 
     def enterEvent(self, _):
         """Highlight on hover."""
+
         self.hovered = True
         self.update()
 
     def leaveEvent(self, _):
         """Remove the hover highlight."""
+
         self.hovered = False
         self.update()
 
     def mousePressEvent(self, e):
         """Swallow the press."""
+
         e.accept()
 
     def mouseReleaseEvent(self, e):
         """Click (released inside) triggers ``on_click``."""
+
         e.accept()
         if e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()):
             self.on_click()
 
     def paintEvent(self, _):
         """Round button with an ×."""
+
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setPen(Qt.NoPen)
@@ -309,6 +347,7 @@ class CloseButton(QWidget):
 
 def _rounded(pix: QPixmap) -> QPixmap:
     """``pix`` with rounded corners and a hairline border (so light images stay visible)."""
+
     out = QPixmap(pix.size())
     out.fill(Qt.transparent)
     p = QPainter(out)
@@ -326,6 +365,7 @@ def _rounded(pix: QPixmap) -> QPixmap:
 
 def _with_play_badge(pix: QPixmap) -> QPixmap:
     """Copy of ``pix`` with a round play symbol in the middle."""
+
     out = QPixmap(pix)
     p = QPainter(out)
     p.setRenderHint(QPainter.Antialiasing)

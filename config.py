@@ -28,6 +28,7 @@ def _load_defaults() -> dict[str, dict]:
     Raises:
         OSError, tomllib.TOMLDecodeError: if the shipped defaults are missing or broken.
     """
+
     with DEFAULTS_FILE.open("rb") as f:
         return tomllib.load(f)
 
@@ -51,6 +52,7 @@ _RANGES = {
 
 def config_path() -> Path:
     """Location of the user config file (it need not exist)."""
+
     base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
     return base / "snap" / "config.toml"
 
@@ -61,9 +63,11 @@ def load(path: Path) -> tuple[dict[str, dict], list[str]]:
     A missing file is not an error. An unreadable or unparsable file yields the
     defaults and one warning.
     """
+
     merged = {section: dict(values) for section, values in DEFAULTS.items()}
     if not path.exists():
         return merged, []
+
     try:
         with path.open("rb") as f:
             user = tomllib.load(f)
@@ -75,32 +79,41 @@ def load(path: Path) -> tuple[dict[str, dict], list[str]]:
         if section not in DEFAULTS or not isinstance(values, dict):
             warnings.append(f"{path}: unknown section [{section}]")
             continue
+
         for key, value in values.items():
             problem = validate(section, key, value)
             if problem:
                 warnings.append(f"{path}: [{section}] {key}: {problem}")
             else:
                 merged[section][key] = value
+
     return merged, warnings
 
 
 def validate(section: str, key: str, value) -> str | None:
     """Why ``value`` is not allowed for ``[section] key``, or None if it is."""
+
     if key not in DEFAULTS.get(section, {}):
         return "unknown key"
+
     default = DEFAULTS[section][key]
     if type(value) is not type(default):
         return f"expected {type(default).__name__}, got {type(value).__name__}"
+
     if section == "theme" and not _COLOR.match(value):
         return f"{value!r} is not #RRGGBB or #RRGGBBAA"
+
     if (section, key) in _CHOICES and value not in _CHOICES[(section, key)]:
         return f"{value!r} is not one of {', '.join(_CHOICES[(section, key)])}"
+
     if isinstance(value, int):
         low, high = _RANGES.get((section, key), (0, None))
         if value < low or (high is not None and value > high):
             return f"{value} is out of range" + (f" {low}–{high}" if high else f" (min {low})")
+
     if key == "folder_name" and (not value or "/" in value or value in (".", "..")):
         return f"{value!r} is not a plain folder name"
+
     return None
 
 

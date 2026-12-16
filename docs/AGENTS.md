@@ -104,6 +104,9 @@ Allt i koden skrivs på engelska: namn, kommentarer och docstrings. Arbetsdokume
 - Undvik wrappers och passthrough-funktioner som inte tillför validering, anpassning,
   felhantering eller en verklig gräns.
 - Lägg dispatch maps (t.ex. IPC-kommando → handler) sist i filen.
+- Ge koden luft: tom rad efter funktionens docstring (om mer följer) och efter varje
+  block (`if`, `for`, `while`, `try`, `with`, `match`) när fler satser följer. En
+  kommentar som förklarar ett block står direkt ovanför blocket, efter den tomma raden.
 
 ## Robusthet och felhantering
 

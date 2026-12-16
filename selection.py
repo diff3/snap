@@ -39,6 +39,7 @@ class SelectionOverlay(QWidget):
         "area" if there are no windows). ``initial`` pre-selects an area. ``verb``
         ("Capture"/"Record") is used in the hint text.
         """
+
         # Bypass the WM so the overlay also covers panels.
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
                          | Qt.X11BypassWindowManagerHint)
@@ -61,6 +62,7 @@ class SelectionOverlay(QWidget):
 
     def start(self):
         """Show the overlay and grab keyboard and mouse (no WM means no automatic focus)."""
+
         self.show()
         self.raise_()
         self.activateWindow()
@@ -72,6 +74,7 @@ class SelectionOverlay(QWidget):
 
     def mousePressEvent(self, e):
         """Right click cancels; left click picks a window or starts a drag."""
+
         if e.button() == Qt.RightButton:
             self._finish(None)
         elif e.button() == Qt.LeftButton:
@@ -86,6 +89,7 @@ class SelectionOverlay(QWidget):
 
     def mouseMoveEvent(self, e):
         """Track the drag, or the hovered window."""
+
         pos = e.position().toPoint()
         if self.mode == "window":
             self._update_hover(pos)
@@ -95,8 +99,10 @@ class SelectionOverlay(QWidget):
 
     def mouseReleaseEvent(self, e):
         """End a drag: choose it, keep it for Enter, or treat a click as cancel/undo."""
+
         if not self.dragging or e.button() != Qt.LeftButton:
             return
+
         self.current = e.position().toPoint()
         self.dragging = False
         sel = self._sel_rect()
@@ -104,6 +110,7 @@ class SelectionOverlay(QWidget):
         if self.confirm_with_enter:
             if too_small:  # a stray click keeps the previous selection
                 self.origin, self.current = self._before_drag
+
             self.update()
         elif too_small:
             self._finish(None)
@@ -112,6 +119,7 @@ class SelectionOverlay(QWidget):
 
     def keyPressEvent(self, e):
         """Escape cancels, Enter confirms an area, Space toggles area/window mode."""
+
         if e.key() == Qt.Key_Escape:
             self._finish(None)
         elif e.key() in (Qt.Key_Return, Qt.Key_Enter) and self.mode == "area":
@@ -126,8 +134,10 @@ class SelectionOverlay(QWidget):
 
     def _finish(self, rect: QRect | None):
         """Release input, close, and emit the result exactly once."""
+
         if self._done:
             return
+
         self._done = True
         self.releaseKeyboard()
         self.releaseMouse()
@@ -136,12 +146,14 @@ class SelectionOverlay(QWidget):
             self.cancelled.emit()
         else:
             self.selected.emit((rect.x(), rect.y(), rect.width(), rect.height()), self.mode)
+
         self.deleteLater()
 
     # --- painting ---------------------------------------------------------
 
     def paintEvent(self, _):
         """Frozen screenshot, then the window highlight or the dimmed area selection."""
+
         p = QPainter(self)
         p.drawPixmap(self.rect(), self.frozen)
         if self.mode == "window":
@@ -151,8 +163,10 @@ class SelectionOverlay(QWidget):
 
     def _paint_window_highlight(self, p: QPainter):
         """Tint and outline the hovered window."""
+
         if self.hover is None:
             return
+
         r = self._to_widget_rect(self.hover)
         p.fillRect(r, TINT)
         p.setPen(QPen(ACCENT, 2))
@@ -160,6 +174,7 @@ class SelectionOverlay(QWidget):
 
     def _paint_area_selection(self, p: QPainter):
         """Dim outside the selection; draw frame, crop marks, size label and hint."""
+
         sel = self._sel_rect()
         dim = QPainterPath()
         dim.addRect(QRectF(self.rect()))
@@ -167,6 +182,7 @@ class SelectionOverlay(QWidget):
             hole = QPainterPath()
             hole.addRect(QRectF(sel))
             dim = dim.subtracted(hole)
+
         p.fillPath(dim, DIM)
         if sel.isEmpty():
             return
@@ -207,6 +223,7 @@ class SelectionOverlay(QWidget):
     @staticmethod
     def _paint_pill(p: QPainter, box: QRectF, text: str, bg, fg):
         """A rounded label."""
+
         p.setPen(Qt.NoPen)
         p.setBrush(bg)
         p.drawRoundedRect(box, box.height() / 2, box.height() / 2)
@@ -217,12 +234,14 @@ class SelectionOverlay(QWidget):
 
     def _apply_mode(self):
         """Reset the selection and set the cursor for the current mode."""
+
         self.origin = self.current = None
         self.setCursor(Qt.PointingHandCursor if self.mode == "window" else Qt.CrossCursor)
         self.update()
 
     def _update_hover(self, pos: QPoint):
         """Highlight the topmost window under ``pos`` (widget coordinates)."""
+
         sx, sy = self._scale()
         img_pos = QPoint(round(pos.x() * sx), round(pos.y() * sy))
         hover = next((r for r in self.windows if r.contains(img_pos)), None)
@@ -232,25 +251,30 @@ class SelectionOverlay(QWidget):
 
     def _scale(self) -> tuple[float, float]:
         """Screenshot pixels per widget (logical) pixel, horizontally and vertically."""
+
         return (self.frozen.width() / max(1, self.width()),
                 self.frozen.height() / max(1, self.height()))
 
     def _sel_rect(self) -> QRect:
         """Current selection in widget coordinates (empty if none)."""
+
         if self.origin is None or self.current is None:
             return QRect()
+
         a, b = self.origin, self.current
         return QRect(min(a.x(), b.x()), min(a.y(), b.y()),
                      abs(a.x() - b.x()), abs(a.y() - b.y()))
 
     def _to_image_rect(self, r: QRect) -> QRect:
         """Widget (logical) rectangle → screenshot (physical) pixels."""
+
         sx, sy = self._scale()
         return QRect(round(r.x() * sx), round(r.y() * sy),
                      round(r.width() * sx), round(r.height() * sy))
 
     def _to_widget_rect(self, r: QRect) -> QRect:
         """Screenshot (physical) rectangle → widget (logical) coordinates."""
+
         sx, sy = self._scale()
         return QRect(round(r.x() / sx), round(r.y() / sy),
                      round(r.width() / sx), round(r.height() / sy))

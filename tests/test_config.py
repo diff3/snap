@@ -8,6 +8,7 @@ import config
 
 def test_missing_file_gives_defaults(tmp_path):
     """No file: defaults and no warnings."""
+
     merged, warnings = config.load(tmp_path / "nope.toml")
     assert merged == config.DEFAULTS
     assert warnings == []
@@ -15,6 +16,7 @@ def test_missing_file_gives_defaults(tmp_path):
 
 def test_valid_values_override_defaults(tmp_path):
     """Valid keys are applied; the rest keep their defaults."""
+
     path = tmp_path / "c.toml"
     path.write_text('[preview]\nthumb_max = 300\n[theme]\naccent = "#112233"\n')
     merged, warnings = config.load(path)
@@ -26,6 +28,7 @@ def test_valid_values_override_defaults(tmp_path):
 
 def test_invalid_values_are_ignored_with_warnings(tmp_path):
     """Each bad value is reported and replaced by its default."""
+
     path = tmp_path / "c.toml"
     path.write_text('[preview]\nthumb_max = "big"\nnope = 1\n[recording]\nmp4_crf = 99\n'
                     '[theme]\naccent = "green"\n[unknown]\nx = 1\n'
@@ -37,6 +40,7 @@ def test_invalid_values_are_ignored_with_warnings(tmp_path):
 
 def test_unparsable_file_gives_defaults(tmp_path):
     """Broken TOML: defaults and one warning."""
+
     path = tmp_path / "c.toml"
     path.write_text("[preview\n")
     merged, warnings = config.load(path)
@@ -46,6 +50,7 @@ def test_unparsable_file_gives_defaults(tmp_path):
 
 def test_shipped_defaults_are_valid():
     """Every value in config/default.toml passes its own validation rules."""
+
     for section, values in config.DEFAULTS.items():
         for key, value in values.items():
             assert config.validate(section, key, value) is None, (section, key)

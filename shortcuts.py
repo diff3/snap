@@ -39,6 +39,7 @@ def install():
     Raises:
         subprocess.CalledProcessError, OSError: if gsettings fails or is missing.
     """
+
     main = Path(__file__).resolve().with_name("main.py")
     others = _remove_ours()
     # Cinnamon reloads custom bindings only when custom-list changes, so ours were
@@ -48,6 +49,7 @@ def install():
         _gsettings("set", path, "name", label)
         _gsettings("set", path, "command", shlex.join([sys.executable, str(main), action]))
         _gsettings("set", path, "binding", repr([accel]))
+
     _set_list(others + list(BINDINGS))
     print("Installed Cinnamon shortcuts:")
     for accel, _, label in BINDINGS.values():
@@ -60,31 +62,37 @@ def uninstall():
     Raises:
         subprocess.CalledProcessError, OSError: if gsettings fails or is missing.
     """
+
     _remove_ours()
     print("Removed Snap shortcuts.")
 
 
 def _remove_ours() -> list[str]:
     """Drop Snap's ids (current and old) from the list and reset them; return the rest."""
+
     others = [i for i in _get_list() if i not in BINDINGS and i not in OLD_IDS]
     _set_list(others)
     for kid in (*BINDINGS, *OLD_IDS):
         _gsettings("reset-recursively", f"{CUSTOM_SCHEMA}:{BASE_PATH}{kid}/")
+
     return others
 
 
 def _get_list() -> list[str]:
     """Current custom keybinding ids."""
+
     raw = _gsettings("get", SCHEMA, "custom-list")
     return list(ast.literal_eval(raw.removeprefix("@as "))) if raw else []
 
 
 def _set_list(items: list[str]):
     """Replace the custom keybinding id list."""
+
     _gsettings("set", SCHEMA, "custom-list", repr(items))
 
 
 def _gsettings(*args: str) -> str:
     """Run gsettings and return its output."""
+
     return subprocess.run(["gsettings", *args], check=True, capture_output=True,
                           text=True).stdout.strip()

@@ -10,19 +10,23 @@ from config import CONFIG
 
 def color(hex_value: str) -> QColor:
     """QColor from a validated "#RRGGBB" or "#RRGGBBAA" string."""
+
     c = QColor(hex_value[:7])
     if len(hex_value) == 9:
         c.setAlpha(int(hex_value[7:], 16))
+
     return c
 
 
 def css(c: QColor) -> str:
     """QColor as a CSS rgba() value for Qt stylesheets."""
+
     return f"rgba({c.red()},{c.green()},{c.blue()},{c.alpha()})"
 
 
 def with_alpha(c: QColor, alpha: int) -> QColor:
     """Copy of ``c`` with the given alpha (0–255)."""
+
     c = QColor(c)
     c.setAlpha(alpha)
     return c

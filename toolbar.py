@@ -77,6 +77,7 @@ class Toolbar(QWidget):
 
     def __init__(self, prefs: dict):
         """Build the (hidden) toolbar showing a copy of ``prefs``; call ``popup()`` to show."""
+
         super().__init__(None, Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_DeleteOnClose)
@@ -93,6 +94,7 @@ class Toolbar(QWidget):
 
     def popup(self):
         """Show at the bottom center of the screen under the cursor and try to take focus."""
+
         screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
         g = screen.availableGeometry()
         self.move(g.center().x() - self.width() // 2, g.bottom() - self.height() - BOTTOM_OFFSET + SHADOW)
@@ -102,15 +104,18 @@ class Toolbar(QWidget):
 
     def dismiss(self):
         """Close the toolbar."""
+
         self.close()
 
     def _run(self, mode: str):
         """Close, then ask the daemon to run ``mode``."""
+
         self.dismiss()
         self.run.emit(mode)
 
     def keyPressEvent(self, e):
         """Esc closes the panel, then the toolbar; 1–6 run the modes left to right."""
+
         if e.key() == Qt.Key_Escape:
             if self.panel.isVisible():
                 self._toggle_options()
@@ -122,22 +127,26 @@ class Toolbar(QWidget):
     # Drag the toolbar by its background.
     def mousePressEvent(self, e):
         """Start moving the toolbar."""
+
         if e.button() == Qt.LeftButton:
             self._drag_offset = e.globalPosition().toPoint() - self.pos()
 
     def mouseMoveEvent(self, e):
         """Move the toolbar with the pointer."""
+
         if self._drag_offset is not None:
             self.move(e.globalPosition().toPoint() - self._drag_offset)
 
     def mouseReleaseEvent(self, e):
         """Stop moving the toolbar."""
+
         self._drag_offset = None
 
     # --- options ----------------------------------------------------------
 
     def _toggle_options(self):
         """Show/hide the panel by growing the window upwards; the bar stays put."""
+
         extra = self.panel.height() + PANEL_GAP
         if self.panel.isVisible():
             self.panel.hide()
@@ -152,6 +161,7 @@ class Toolbar(QWidget):
 
     def _option_clicked(self, key: str, value):
         """Toggle (value None) or select ``value``, update the display and notify the daemon."""
+
         new = (not self.prefs[key]) if value is None else value
         self.prefs[key] = new
         self._refresh_rows()
@@ -159,6 +169,7 @@ class Toolbar(QWidget):
 
     def _refresh_rows(self):
         """Show a check mark on every active option."""
+
         for button, key, value in self._rows:
             active = bool(self.prefs[key]) if value is None else self.prefs[key] == value
             button.setIcon(self._check if active else self._blank)
@@ -167,6 +178,7 @@ class Toolbar(QWidget):
 
     def _build_bar(self) -> QFrame:
         """× | three capture modes | three record modes | Options."""
+
         bar = QFrame(self, objectName="bar")
         bar.setStyleSheet(STYLE)
         shadow = QGraphicsDropShadowEffect(bar)
@@ -186,6 +198,7 @@ class Toolbar(QWidget):
         for i, (mode, tip) in enumerate(MODES):
             if i in (0, 3):
                 lay.addWidget(_separator())
+
             b = QToolButton(icon=_mode_icon(mode), toolTip=tip)
             b.setIconSize(QSize(ICON, ICON))
             b.clicked.connect(lambda _=False, m=mode: self._run(m))
@@ -201,6 +214,7 @@ class Toolbar(QWidget):
 
     def _build_panel(self) -> QFrame:
         """The Options panel, built from OPTION_ROWS."""
+
         panel = QFrame(self, objectName="panel")
         panel.setStyleSheet(STYLE)
         lay = QVBoxLayout(panel)
@@ -214,6 +228,7 @@ class Toolbar(QWidget):
             if row_section != section:
                 section = row_section
                 lay.addWidget(QLabel(section, objectName="header"))
+
             b = QPushButton("  " + label, objectName="row")
             b.setFixedHeight(30)
             b.setIconSize(QSize(14, 14))
@@ -231,6 +246,7 @@ class Toolbar(QWidget):
 
 def _separator() -> QFrame:
     """Thin vertical divider between button groups."""
+
     s = QFrame(objectName="sep")
     s.setFixedSize(1, 22)
     return s
@@ -238,17 +254,20 @@ def _separator() -> QFrame:
 
 def _mode_icon(mode: str) -> QIcon:
     """Icon for a mode: light when idle, accent on hover."""
+
     icon = QIcon()
     for color, state in ((TEXT, QIcon.Normal), (ACCENT, QIcon.Active)):
         pix, p = _canvas()
         _draw_glyph(p, mode, color)
         p.end()
         icon.addPixmap(pix, state)
+
     return icon
 
 
 def _draw_glyph(p: QPainter, mode: str, color: QColor):
     """Display on a stand / window with title dots / crop marks; record modes add a dot."""
+
     kind, target = mode.split("-")
     pen = QPen(color, 1.7)
     pen.setCapStyle(Qt.RoundCap)
@@ -273,6 +292,7 @@ def _draw_glyph(p: QPainter, mode: str, color: QColor):
                              (r.left(), r.bottom(), 1, -1), (r.right(), r.bottom(), -1, -1)):
             p.drawLine(QPointF(x, y), QPointF(x + dx * k, y))
             p.drawLine(QPointF(x, y), QPointF(x, y + dy * k))
+
     if kind == "record":
         p.setPen(QPen(SURFACE, 2))
         p.setBrush(RECORD)
@@ -281,6 +301,7 @@ def _draw_glyph(p: QPainter, mode: str, color: QColor):
 
 def _close_icon() -> QIcon:
     """A plain ×."""
+
     pix, p = _canvas()
     pen = QPen(MUTED, 1.8)
     pen.setCapStyle(Qt.RoundCap)
@@ -294,6 +315,7 @@ def _close_icon() -> QIcon:
 
 def _check_icon(blank: bool = False) -> QIcon:
     """Accent check mark, or an empty icon of the same size (keeps labels aligned)."""
+
     pix = QPixmap(28, 28)
     pix.setDevicePixelRatio(2)
     pix.fill(Qt.transparent)
@@ -306,11 +328,13 @@ def _check_icon(blank: bool = False) -> QIcon:
         p.setPen(pen)
         p.drawPolyline([QPointF(2.5, 7.5), QPointF(5.5, 10.5), QPointF(11.5, 3.5)])
         p.end()
+
     return QIcon(pix)
 
 
 def _canvas() -> tuple[QPixmap, QPainter]:
     """Transparent 2× pixmap of ICON size with an antialiased painter."""
+
     pix = QPixmap(ICON * 2, ICON * 2)
     pix.setDevicePixelRatio(2)
     pix.fill(Qt.transparent)

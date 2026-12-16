@@ -55,6 +55,7 @@ class Recorder:
         Raises:
             RecorderError: if ffmpeg cannot be started.
         """
+
         x, y, w, h = rect
         self.rect = (x, y, w - w % 2, h - h % 2)
         self.path = path
@@ -65,6 +66,7 @@ class Recorder:
         source = default_monitor_source() if audio else None
         if audio and source is None:
             log.warning("No audio monitor source found; recording without sound")
+
         args = ffmpeg_args(self.rect, path, fmt, source, pointer,
                            os.environ.get("DISPLAY", ":0"))
 
@@ -75,14 +77,17 @@ class Recorder:
         if not self.proc.waitForStarted(2000):
             raise RecorderError(f"Could not start ffmpeg ({self.proc.errorString()}). "
                                 "Is it installed?")
+
         log.info("Recording %s to %s", self.rect, path)
 
     def elapsed(self) -> float:
         """Seconds since the recording started."""
+
         return time.monotonic() - self.started
 
     def stop(self):
         """Ask ffmpeg to finish ('q' on stdin) so the file is finalized; kill it if it hangs."""
+
         if self.proc.state() == QProcess.Running:
             self.proc.write(b"q")
             self.proc.closeWriteChannel()
@@ -90,10 +95,12 @@ class Recorder:
 
     def _on_process_finished(self, code: int, _status):
         """Report the outcome through exactly one of the callbacks."""
+
         if self.path.exists() and self.path.stat().st_size > 0:
             log.info("Recording finished: %s", self.path)
             self.on_finished(self.path)
             return
+
         out = bytes(self.proc.readAll()).decode(errors="replace").strip()
         message = out.splitlines()[-1] if out else f"ffmpeg exited with code {code}"
         log.error("Recording failed: %s", out or message)
@@ -110,6 +117,7 @@ def ffmpeg_args(rect: tuple[int, int, int, int], path: Path, fmt: str,
     Raises:
         KeyError: for an unknown format.
     """
+
     x, y, w, h = rect
     vcodec, acodec = CODECS[fmt]
     args = ["-hide_banner", "-loglevel", "error", "-y",
@@ -117,17 +125,20 @@ def ffmpeg_args(rect: tuple[int, int, int, int], path: Path, fmt: str,
             "-video_size", f"{w}x{h}", "-i", f"{x_display}+{x},{y}"]
     if audio_source:
         args += ["-f", "pulse", "-i", audio_source]
+
     return args + vcodec + (acodec if audio_source else ["-an"]) + [str(path)]
 
 
 def default_monitor_source() -> str | None:
     """PulseAudio/PipeWire monitor of the default output ("what you hear"), or None."""
+
     try:
         sink = subprocess.run(["pactl", "get-default-sink"], capture_output=True,
                               text=True, timeout=2).stdout.strip()
     except (OSError, subprocess.SubprocessError) as e:
         log.warning("pactl failed: %s", e)
         return None
+
     return f"{sink}.monitor" if sink else None
 
 
@@ -138,6 +149,7 @@ class RecordingIndicator(QWidget):
 
     def __init__(self, recorder: Recorder, on_stop):
         """Create the (hidden) indicator for ``recorder``; call ``start()`` to show it."""
+
         super().__init__(None, Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
                          | Qt.WindowDoesNotAcceptFocus)
         self.setAttribute(Qt.WA_TranslucentBackground)
@@ -152,6 +164,7 @@ class RecordingIndicator(QWidget):
 
     def start(self):
         """Show at the top center of the screen under the cursor and start ticking."""
+
         screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
         g = screen.availableGeometry()
         self.move(g.center().x() - self.W // 2, g.top() + 10)
@@ -160,11 +173,13 @@ class RecordingIndicator(QWidget):
 
     def mouseReleaseEvent(self, e):
         """Left click stops the recording."""
+
         if e.button() == Qt.LeftButton:
             self.on_stop()
 
     def paintEvent(self, _):
         """Draw the pill, the pulsing dot and m:ss."""
+
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setPen(Qt.NoPen)
