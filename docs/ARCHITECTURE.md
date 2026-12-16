@@ -128,7 +128,19 @@ explicit tillståndsmaskin.
 
 ## Medvetet öppna beslut
 
-- Wayland-stöd.
+- **Wayland-stöd.** Snap kräver X11 idag. GNOME och KDE kör Wayland som standard;
+  Cinnamon, MATE och Xfce kör fortfarande X11 (Cinnamons Wayland-session är
+  experimentell). Målet är Cinnamon, så X11 räcker tills vidare. Om Wayland behövs:
+  en separat backend där bara `capture.py`, `windows.py`, `recorder.py` och
+  `shortcuts.py` får en Wayland-variant, medan overlay, förhandsvisning, verktygsfält,
+  konfiguration och sparande blir kvar.
+  - Helskärm och område: Screenshot-portalen (xdg-desktop-portal), ofta med en
+    tillståndsdialog.
+  - Inspelning: ScreenCast-portalen + PipeWire i stället för `x11grab`.
+  - Kortkommandon: GlobalShortcuts-portalen där den finns, annars skrivbordets egna
+    inställningar.
+  - Fönsterläge: program ser inte andra fönster på Wayland, så fönsterlista och
+    fönsterbild kräver skrivbordsspecifik kod (GNOME/KDE) eller får tas bort.
 - HiDPI med blandade skalfaktorer mellan skärmar.
 - Paketering och distribution (namn, ikon, autostart-installation).
 - Om fler val ska finnas i verktygsfältet än de nuvarande.
