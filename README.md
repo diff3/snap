@@ -2,6 +2,9 @@
 
 A fast, minimal screenshot and screen recording tool for Linux Cinnamon (X11).
 
+> **Beta (0.1.0-beta).** In daily use, but expect rough edges. Please report what you
+> find; see [Reporting bugs](#reporting-bugs).
+
 | Shortcut | Action |
 |---|---|
 | Ctrl+Shift+1 | Capture the entire desktop |
@@ -71,9 +74,22 @@ separately in `~/.local/state/snap/prefs.json`.
 | Toolbar options, last area | `~/.local/state/snap/` |
 | Log | `~/.local/state/snap/snap.log` (`make logs`) |
 
+## Reporting bugs
+
+Include:
+
+1. What you did and what happened (a screenshot helps).
+2. The version: `.venv/bin/python main.py --version`.
+3. Your desktop and distribution, e.g. Cinnamon 6.4 on Linux Mint 22.
+4. The log: `~/.local/state/snap/snap.log` (or the last lines from `make logs`).
+
+If a shortcut does nothing, run `make install` again and check that it runs from the
+command line: `.venv/bin/python main.py toolbar`.
+
 ## Development
 
 Code layout, ownership and contracts: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 Changes per version: [CHANGELOG.md](CHANGELOG.md).
-Working rules: [docs/AGENTS.md](docs/AGENTS.md). Run `make test` before committing (`make pep8-test` checks
-only PEP 8, max 99 characters per line) and `make restart` after changing code.
+Working rules: [docs/AGENTS.md](docs/AGENTS.md). Run `make test` before committing
+(`make pep8-test` checks only PEP 8, max 99 characters per line) and `make restart` after
+changing code.

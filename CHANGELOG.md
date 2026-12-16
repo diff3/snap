@@ -3,9 +3,9 @@
 A few lines per version about what changed for the user. The version lives in
 `main.py` (`VERSION`); every release also gets a git tag `vX.Y.Z`.
 
-## 0.1.0 — 2026-12-17
+## 0.1.0-beta — 2026-12-17
 
-First version in everyday use, on Cinnamon (X11).
+First beta: in everyday use and handed to a few testers. Cinnamon (X11) only.
 
 - Shortcuts Ctrl+Shift+1–5: full screen, window, area, repeat last area, toolbar.
 - Area selection on a frozen screen; Space switches between area and window.

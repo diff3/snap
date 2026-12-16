@@ -41,7 +41,7 @@ from toolbar import Toolbar
 
 log = logging.getLogger("snap")
 
-VERSION = "0.1.0"           # bump together with CHANGELOG.md and a git tag
+VERSION = "0.1.0-beta"      # bump together with CHANGELOG.md and a git tag
 
 SOCKET_NAME = f"snap-{os.getuid()}"
 LOCK_FILE = "daemon.lock"
