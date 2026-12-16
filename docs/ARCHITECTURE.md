@@ -43,7 +43,8 @@ Cinnamon-genväg ─▶ main.py <action> ─(QLocalSocket)─▶ Daemon.dispatch
 |---|---|---|---|
 | Skärmens pixlar | PIL `Image` (RGB), hela virtuella skrivbordet | `capture.py` | Fryses en gång per åtgärd; markering beskär från samma bild. |
 | Rektanglar | `(x, y, w, h)` i **skärmbildens fysiska pixlar**, relativt rotfönstret | skapas av `selection.py`/`windows.py`, används av alla | Widgets räknar om logiska ↔ fysiska koordinater internt och exponerar bara fysiska. |
-| Fönstergeometri | lista av rektanglar, översta först | `windows.py` | Inkluderar WM-ram, exkluderar CSD-skugga. |
+| Fönstergeometri | lista av `(fönster-id, rektangel)`, översta först | `windows.py` | Inkluderar WM-ram, exkluderar CSD-skugga. |
+| Fönsterbild | PIL Image av fönstrets egna pixlar | `windows.py` | Via XComposite, så fönster som ligger ovanpå inte följer med. Utan kompositor: beskärning av skärmbilden. |
 | Muspekare | `(RGBA Image, x, y)` | `windows.py` | Via XFIXES. |
 | Konfiguration | `config/default.toml` (alla värden, enda källan) + användarens `~/.config/snap/config.toml` | `config.py` | Läses en gång vid start. Ogiltiga användarvärden ignoreras och rapporteras. |
 | Val i verktygsfältet | `prefs.json`: platt dict, nycklar enligt `DEFAULT_PREFS` | `state.py` (läs/skriv/validera), daemonen (håller i minnet, enda som ändrar) | Ogiltiga och okända värden ignoreras vid inläsning. Atomisk skrivning. |
@@ -64,7 +65,7 @@ Tillståndsfilerna, loggen (`snap.log`, roterad) och låsfilen ligger i
 | `capture.py` | Skärmfångst, beskärning, skugga, utdatamapp och filnamn | Qt-fönster |
 | `state.py` | Tillståndsfiler: val i verktygsfältet, senaste område | Qt |
 | `config.py` | Konfiguration: standardvärden + användarens värden, validering | Qt |
-| `windows.py` | X11-frågor: fönsterlista, muspekare | Qt |
+| `windows.py` | X11-frågor: fönsterlista, fönsterbild, muspekare | Qt |
 | `selection.py` | Fryst overlay för område/fönster; returnerar en rektangel eller avbryt | Filer, urklipp |
 | `preview.py` | Flytande miniatyr: öppna, dra, stäng, spela upp video | Hur bilden togs |
 | `recorder.py` | ffmpeg-inspelning och inspelningsindikatorn | Markering, filnamn |
@@ -118,7 +119,7 @@ explicit tillståndsmaskin.
 ## Plattformsval
 
 - **X11-specifikt:** fönster utan WM (`X11BypassWindowManagerHint`) med explicit
-  input-grab för markeringen, `x11grab` för inspelning, XFIXES för muspekaren,
+  input-grab för markeringen, `x11grab` för inspelning, XFIXES för muspekaren, XComposite för fönsterbilden,
   EWMH för fönsterlistan.
 - **Urklipp:** på X11 ägs urklippet av den process som satte det; därför är Snap en
   daemon.

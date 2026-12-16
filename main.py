@@ -304,8 +304,9 @@ class Daemon:
         """Freeze the screen, let the user choose an area/window, then capture or record it."""
         self._close_preview()
         img = self._grab(pointer=False)
+        found = windows.list_windows()
         self.overlay = SelectionOverlay(QPixmap.fromImage(capture.to_qimage(img)),
-                                        windows.list_windows(), mode, initial,
+                                        [r for _, r in found], mode, initial,
                                         "Record" if record else "Capture")
 
         def chosen(rect: capture.Rect, chosen_mode: str):
@@ -315,10 +316,16 @@ class Daemon:
             if record:
                 self._safely(lambda: self.start_recording(rect))
                 return
+            if chosen_mode == "window":
+                # The window's own pixels, so windows lying on top are not included.
+                wid = next(w for w, r in found if r == rect)
+                part = windows.window_image(wid, rect) or capture.crop(img, rect)
+                if part is not None:
+                    self._safely(lambda: self._deliver(capture.add_shadow(part)))
+                return
             part = capture.crop(img, rect)
             if part is not None:
-                self._safely(lambda: self._deliver(
-                    capture.add_shadow(part) if chosen_mode == "window" else part))
+                self._safely(lambda: self._deliver(part))
 
         self.overlay.selected.connect(chosen)
         self.overlay.cancelled.connect(lambda: setattr(self, "overlay", None))

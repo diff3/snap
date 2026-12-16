@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
-"""X11 queries: visible top-level windows (EWMH) and the mouse pointer image (XFIXES).
+"""X11 queries: visible top-level windows (EWMH), a window's own pixels (Composite)
+and the mouse pointer image (XFIXES).
 
 Rectangles are (x, y, w, h) in root-window pixels, i.e. the same coordinates as a
 full-desktop screenshot.
@@ -11,6 +12,7 @@ import logging
 
 from PIL import Image
 from Xlib import X, display, error
+from Xlib.ext import composite
 
 log = logging.getLogger(__name__)
 
@@ -18,8 +20,8 @@ SKIP_TYPES = ("_NET_WM_WINDOW_TYPE_DOCK", "_NET_WM_WINDOW_TYPE_DESKTOP")
 ALL_DESKTOPS = 0xFFFFFFFF
 
 
-def list_windows() -> list[tuple[int, int, int, int]]:
-    """Visible windows on the current desktop, topmost first.
+def list_windows() -> list[tuple[int, tuple[int, int, int, int]]]:
+    """Visible windows on the current desktop as (window id, outer rect), topmost first.
 
     Panels and the desktop are skipped, as are minimized windows. A window that
     disappears while being inspected is skipped too.
@@ -34,7 +36,7 @@ def list_windows() -> list[tuple[int, int, int, int]]:
         skip_types = {d.intern_atom(n) for n in SKIP_TYPES}
         current = (_prop(d, root, "_NET_CURRENT_DESKTOP") or [0])[0]
 
-        rects = []
+        found = []
         for wid in reversed(_prop(d, root, "_NET_CLIENT_LIST_STACKING")):
             w = d.create_resource_object("window", wid)
             try:
@@ -54,8 +56,8 @@ def list_windows() -> list[tuple[int, int, int, int]]:
                 log.debug("Skipping window %#x: %s", wid, e)
                 continue
             if rect[2] > 1 and rect[3] > 1:
-                rects.append(rect)
-        return rects
+                found.append((wid, rect))
+        return found
     finally:
         d.close()
 
@@ -72,6 +74,48 @@ def outer_rect(client: tuple[int, int, int, int], frame: list[int],
     fl, fr, ft, fb = frame or (0, 0, 0, 0)
     gl, gr, gt, gb = gtk or (0, 0, 0, 0)
     return x - fl + gl, y - ft + gt, w + fl + fr - gl - gr, h + ft + fb - gt - gb
+
+
+def window_image(wid: int, rect: tuple[int, int, int, int]) -> Image.Image | None:
+    """The window's own pixels inside ``rect`` (root coordinates), even where other
+    windows cover it, read from the compositor's off-screen copy.
+
+    Returns None when that is not possible (no compositing manager, the window is
+    gone); the caller then crops the screenshot instead.
+    """
+    try:
+        d = display.Display()
+    except error.DisplayError as e:
+        log.warning("No X display for the window image: %s", e)
+        return None
+    try:
+        if not d.has_extension("Composite"):
+            return None
+        composite.query_version(d)
+        root = d.screen().root
+        # The WM's frame (the child of root) holds the decorations as well.
+        top = d.create_resource_object("window", wid)
+        while (parent := top.query_tree().parent).id != root.id:
+            top = parent
+        geom = top.get_geometry()
+        pos = root.translate_coords(top, 0, 0)
+        x, y = max(0, rect[0] - pos.x), max(0, rect[1] - pos.y)
+        w, h = min(rect[2], geom.width - x), min(rect[3], geom.height - y)
+        if w <= 0 or h <= 0:
+            return None
+        pixmap = top.composite_name_window_pixmap()
+        try:
+            raw = pixmap.get_image(x, y, w, h, X.ZPixmap, 0xFFFFFFFF)
+        finally:
+            pixmap.free()
+        if geom.depth == 32:  # premultiplied ARGB
+            return Image.frombytes("RGBA", (w, h), raw.data, "raw", "BGRa")
+        return Image.frombytes("RGB", (w, h), raw.data, "raw", "BGRX")
+    except error.XError as e:
+        log.warning("Could not read window %#x: %s", wid, e)
+        return None
+    finally:
+        d.close()
 
 
 def cursor_image() -> tuple[Image.Image, int, int] | None:
