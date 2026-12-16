@@ -18,11 +18,16 @@ Kort sagt: **enkelt, lättläst, top-down, data först, ingen onödig abstraktio
 - Python 3 i en lokal venv (`.venv/`). Beroenden: PySide6, mss, Pillow, python-xlib.
   Externa program: `ffmpeg`, `xdg-user-dir`, `notify-send`, `gsettings`, `pactl`.
 - Målplattform är Cinnamon på X11. Wayland är inte ett mål ännu; anta inte att det fungerar.
+- `make help` listar målen: install, uninstall, restart, config, logs, test.
 - Källkoden ligger platt i projektroten så länge den är liten. Skapa underkataloger först
   när en grupp filer med gemensamt ansvar faktiskt uppstår.
+- Justerbara värden (storlekar, tider, kodning, färger) hör hemma i
+  `config/default.toml`, inte som hårdkodade konstanter. Den filen är enda källan för
+  standardvärdena.
 - Dokumentation och arbetsfiler ligger under `docs/`. `README.md` ligger i roten.
 - Tester ligger under `tests/` när de finns.
-- Bakgrundsprocessen måste startas om efter kodändringar: `main.py quit && main.py &`.
+- Bakgrundsprocessen måste startas om efter kod- eller konfigändringar: `make restart`.
+- Kör `make test` (pyflakes + pytest) före varje commit.
 
 ## Prioriteringsordning
 
